@@ -4,10 +4,11 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);max-w
 details{background:var(--card);border-radius:10px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px}b{color:var(--ac);font-variant-numeric:tabular-nums}li{margin:6px 0;font-size:.9rem}</style></head><body>
 <h1>Swimming-Stats</h1>
 <label>Name wie im Protokoll<br><input id="who" placeholder="Nachname, Vorname"></label><br>
-<label>Neue Protokolle hinzufügen (.dsv6–8, gezippt, oder eine Sicherung .json)<br><input id="files" type="file" multiple></label>
+<label>Neue Protokolle hinzufügen (PDF, .dsv6–8, gezippt, oder eine Sicherung .json)<br><input id="files" type="file" multiple></label>
 <p><label>Graph zeigt <select id="mode"><option value="zeit">Zeit</option><option value="ms">Masterspunkte (DSV)</option><option value="wa">Punkte offene Klasse (World Aquatics)</option></select></label></p>
 <p><button id="exp">Sicherung herunterladen</button> <button id="del">Alles löschen</button></p>
-<p id="msg"></p><div id="out"></div>
+<p id="msg"></p><div id="pre"></div>
+<div id="out"></div>
 <script>
 const ST={F:'Freistil',R:'Rücken',B:'Brust',S:'Schmetterling',L:'Lagen',X:'Sonderform'};
 function parse(text,name){
@@ -45,7 +46,7 @@ let all=[],canSave=true;
 const KEY='bestzeiten';
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s){all=s.results;document.getElementById('who').value=s.who}}catch{canSave=false}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({who:$('who').value,results:all}));return true}catch{return false}}
-function merge(rows){const m=new Map(all.map(r=>[r.uid,r]));for(const r of rows)m.set(r.uid,r);all=[...m.values()]}
+function merge(rows){const m=new Map(all.map(r=>[idOf(r),r]));for(const r of rows)if(!m.has(idOf(r)))m.set(idOf(r),r);all=[...m.values()]}
 const $=id=>document.getElementById(id);
 const fmt=c=>(c>=6000?Math.floor(c/6000)+':':'')+String(Math.floor(c/100)%60).padStart(c>=6000?2:1,'0')+','+String(c%100).padStart(2,'0');
 const el=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e};
@@ -90,9 +91,58 @@ function label(list){
  const min=a=>a.reduce((m,r)=>r.cs<m.cs?r:m),best=min(list),e=list.filter(r=>!r.hand);
  return mark(best)+(best.hand&&e.length?' (ohne H: '+fmt(min(e).cs)+')':'');
 }
+function linesOf(items){
+ const rows=[];
+ for(const it of items){if(!it.str.trim())continue;const y=it.transform[5];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r)rows.push(r={y,p:[]});r.p.push([it.transform[4],it.str])}
+ return rows.sort((a,b)=>b.y-a.y).map(r=>r.p.sort((a,b)=>a[0]-b[0]).map(p=>p[1]).join(' ').replace(/\s+/g,' ').trim());
+}
+function parsePdfLines(lines,who,file){
+ const[last,first]=who.split(',').map(s=>(s||'').trim());
+ if(!last||!first)return[];
+ const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const hit=new RegExp('^\\d+\\. '+esc(first)+' '+esc(last)+'(?: \\(([MWD])\\))? (\\d{4})(?:/AK ?\\d+)? .*?(\\d{1,2}(?::\\d{2}){1,2},\\d{2})','i');
+ const all=lines.join('\n');
+ const date=(all.match(/\bam (\d\d\.\d\d\.\d{4})/)||[])[1]||'';
+ const bahn=(all.match(/Bahnen [áaà] (25|50) ?m/i)||[])[1]||'';
+ const hand=/Handzeit/i.test(all);
+ const i=lines.findIndex(l=>/^Veranstalter:.*Protokoll$/.test(l));
+ const meet=((i>0?lines[i-1]:lines.find(l=>/.{8} Protokoll$/.test(l)))||file).replace(/ Protokoll$/,'');
+ let ev=null,day=date;const out=[];
+ for(const l of lines){
+  let m;
+  if(m=l.match(/^Abschnitt \d+ - \S+ (\d\d\.\d\d\.\d{4})/))day=m[1];
+  else if(m=l.match(/^(?:noch )?Wettkampf \d+ - (?:(\d+) ?x ?)?(\d+) ?m (Freistil|Rücken|Brust|Schmetterling|Lagen)( weiblich| männlich| mixed)?/))ev={staffel:m[1],m:+m[2],s:m[3],g:(m[4]||'').trim()};
+  else if(ev&&!ev.staffel&&(m=l.match(hit))){
+   const t=m[3].split(/[:,]/).map(Number);while(t.length<4)t.unshift(0);
+   out.push({name:last+', '+first,jg:m[2],sex:m[1]||(ev.g==='männlich'?'M':ev.g==='weiblich'?'W':''),key:ev.m+' m '+ev.s,m:ev.m,bahn,hand,ok:true,cs:((t[0]*60+t[1])*60+t[2])*100+t[3],date:day,meet,ort:''});
+  }
+ }
+ return out;
+}
+const idOf=r=>[r.date,r.bahn,r.key,r.cs,r.name.toLowerCase()].join('|');
+let pdfLib;
+async function readPdf(file,who){
+ const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
+ pdfLib??=await import(base+'pdf.min.mjs');pdfLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
+ const doc=await pdfLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise,lines=[];
+ for(let i=1;i<=doc.numPages;i++)lines.push(...linesOf((await(await doc.getPage(i)).getTextContent()).items));
+ return parsePdfLines(lines,who,file.name);
+}
+let pending=[];
+function preview(){
+ const box=$('pre');box.replaceChildren();if(!pending.length)return;
+ box.append(el('h3','Aus PDF gelesen, bitte prüfen:'));
+ const ul=el('ul');for(const r of pending)ul.append(el('li',r.date+' · '+(r.bahn||'?')+' m Bahn · '+r.key+' · '+mark(r)+' · '+r.meet));box.append(ul);
+ const sel=el('select');
+ if(pending.some(r=>!r.bahn)){for(const b of['25','50']){const o=el('option',b+'-m-Bahn');o.value=b;sel.append(o)}box.append(el('p','Bahnlänge nicht erkannt, bitte wählen:'),sel)}
+ const yes=el('button','Übernehmen'),no=el('button','Verwerfen');
+ yes.onclick=()=>{for(const r of pending)r.bahn||=sel.value;merge(pending);const ok=canSave&&save();pending=[];preview();show();if(!ok)$('msg').textContent+=' Speichern geht hier nicht.'};
+ no.onclick=()=>{pending=[];preview()};
+ box.append(yes,no);
+}
 function show(){
  const who=$('who').value.trim().toLowerCase(),g={},seen=new Set();
- for(const r of all){if(r.name.toLowerCase()!==who||!r.ok||!r.cs||seen.has(r.uid))continue;seen.add(r.uid);(g[r.bahn+'|'+r.key]??=[]).push(r)}
+ for(const r of all){if(r.name.toLowerCase()!==who||!r.ok||!r.cs||seen.has(idOf(r)))continue;seen.add(idOf(r));(g[r.bahn+'|'+r.key]??=[]).push(r)}
  $('out').replaceChildren();
  $('msg').textContent=all.length?seen.size+' gültige Einzelstarts gefunden.':'';
  let last='';
@@ -112,10 +162,11 @@ show();
 $('files').onchange=async e=>{const bad=[],before=all.length,who=$('who').value.trim().toLowerCase();
  if(!who&&[...e.target.files].some(f=>!f.name.toLowerCase().endsWith('.json'))){$('msg').textContent='Bitte zuerst deinen Namen eintragen.';e.target.value='';return}
  for(const f of e.target.files){try{
-  if(f.name.toLowerCase().endsWith('.json')){const s=JSON.parse(await f.text());merge(s.results);if(s.who)$('who').value=s.who}
+  if(f.name.toLowerCase().endsWith('.pdf')){const rows=await readPdf(f,$('who').value.trim());if(rows.length)pending.push(...rows);else bad.push(f.name+' (keine Starts gefunden)')}
+  else if(f.name.toLowerCase().endsWith('.json')){const s=JSON.parse(await f.text());merge(s.results);if(s.who)$('who').value=s.who}
   else for(const t of await read(f))merge(parse(t,f.name).filter(r=>r.name.toLowerCase()===who));
  }catch{bad.push(f.name)}}
  const ok=canSave&&save();
- show();$('msg').textContent+=' '+(all.length-before)+' neu.'+(ok?' Gespeichert.':' Speichern geht hier nicht, bitte die heruntergeladene Datei im Browser öffnen.');e.target.value='';if(bad.length)$('msg').textContent+=' Nicht lesbar: '+bad.join(', ')};
+ show();$('msg').textContent+=' '+(all.length-before)+' neu.'+(ok?' Gespeichert.':' Speichern geht hier nicht, bitte die heruntergeladene Datei im Browser öffnen.');e.target.value='';preview();if(bad.length)$('msg').textContent+=' Nicht lesbar: '+bad.join(', ')};
 if(globalThis.navigator?.serviceWorker&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 </script></body></html>
