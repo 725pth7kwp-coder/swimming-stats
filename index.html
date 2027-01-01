@@ -1,30 +1,89 @@
 <!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Swimming-Stats</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
 <style>:root{color-scheme:light;--bg:#f4f8fb;--card:#fff;--tx:#10202c;--ac:#0877b8}@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d151b;--card:#16222b;--tx:#e5eef4;--ac:#5cc0f5}}
 body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);max-width:720px;margin:auto;padding:16px}input{margin:4px 0 12px;font:inherit;max-width:100%}
-details{background:var(--card);border-radius:10px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px}b{color:var(--ac);font-variant-numeric:tabular-nums}li{margin:6px 0;font-size:.9rem}</style></head><body>
+details{background:var(--card);border-radius:10px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px}b{color:var(--ac);font-variant-numeric:tabular-nums}li{margin:6px 0;font-size:.9rem}.relay{color:#d18b27}.hint{font-size:.85rem;opacity:.85}.import-row{padding:6px;border-bottom:1px solid #8884}.import-row label{display:block}.import-row input,.import-row select{margin:4px 6px 4px 0}.summary-times{text-align:right;font-size:.9rem}</style></head><body>
 <h1>Swimming-Stats</h1>
 <label>Name wie im Protokoll<br><input id="who" placeholder="Nachname, Vorname"></label><br>
 <label>Neue Protokolle hinzufügen (PDF, .dsv6–8, gezippt, oder eine Sicherung .json)<br><input id="files" type="file" multiple></label>
-<p><label>Graph zeigt <select id="mode"><option value="zeit">Zeit</option><option value="ms">Masterspunkte (DSV)</option><option value="wa">Punkte offene Klasse (World Aquatics)</option></select></label></p>
+<p><label>Graph zeigt <select id="mode"><option value="zeit">Zeit</option><option value="ms">Masterspunkte (DSV)</option><option value="wa">Punkte offene Klasse (World Aquatics)</option></select></label> <label><input type="checkbox" id="relayChart" checked> Staffeln im Graphen</label></p>
+<p class="hint">● Einzelstart &nbsp; <span class="relay">■ Staffel</span> · H = Handzeit, HA = Halbautomatik · ≈ = rechnerische Punkte für separate Staffelzeiten</p>
 <p><button id="exp">Sicherung herunterladen</button> <button id="del">Alles löschen</button></p>
 <p id="msg"></p><div id="pre"></div>
 <div id="out"></div>
 <script>
 const ST={F:'Freistil',R:'Rücken',B:'Brust',S:'Schmetterling',L:'Lagen',X:'Sonderform'};
-function parse(text,name){
- const wk={},days={},out=[];let zm='',bahn='',meet=name,ort='';
+const TIME=String.raw`(?<![\d:])\d{1,2}(?::\d{2}){0,2}[,.]\d{2}(?!\d)`;
+function timeCs(t){
+ const s=String(t||'').trim();
+ if(!/^\d{1,2}(?::\d{2}){0,2}[,.]\d{2}$/.test(s))return 0;
+ const a=s.split(/[:,.]/).map(Number),cs=a.pop(),seconds=a.reduce((n,x)=>n*60+x,0);
+ return seconds*100+cs;
+}
+const nameKey=s=>{const parts=String(s||'').trim().split(',');return (parts.length===2?parts[1]+' '+parts[0]:parts[0]).normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase()};
+const kindOf=r=>r.kind||'individual';
+const validDate=d=>{if(!/^\d{2}\.\d{2}\.\d{4}$/.test(d||''))return false;const [day,m,y]=d.split('.').map(Number),dt=new Date(Date.UTC(y,m-1,day));return dt.getUTCDate()===day&&dt.getUTCMonth()===m-1&&dt.getUTCFullYear()===y};
+const properDate=d=>{const x=String(d||'').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);return x?x[1].padStart(2,'0')+'.'+x[2].padStart(2,'0')+'.'+x[3]:''};
+function relayStroke(st,n,pos){return st==='Lagen'?(n===4?['Rücken','Brust','Schmetterling','Freistil'][pos-1]:null):st}
+function relayRow(base,ev,pos,cs,sex,jg,name){
+ const stroke=relayStroke(ev.s,ev.n,pos);
+ if(!['Freistil','Rücken','Brust','Schmetterling'].includes(stroke)||!Number.isInteger(cs)||cs<=0||pos<1||pos>ev.n)return null;
+ return {...base,name,jg,sex:sex||'',key:ev.m+' m '+stroke,m:ev.m,cs,ok:true,kind:pos===1?'relay-lead':'relay-split',relayPosition:pos,relaySize:ev.n,relayEvent:ev.n+' × '+ev.m+' m '+ev.s,mixed:ev.g==='X'?true:/^[MW]$/.test(ev.g)?false:null};
+}
+function pbEligible(r){
+ // Mixed lead-offs from the older rule period stay separate. Use the publication
+ // date of the DSV's March 2026 amendment as a conservative cut-off.
+ return kindOf(r)==='individual'||(kindOf(r)==='relay-lead'&&(r.mixed===false||(r.mixed===true&&validDate(r.date)&&iso(r.date)>='20260324')));
+}
+function parse(text,name,warnings=[],who=''){
+ const wk=new Map(),days={},people=new Map(),solo=[],persons=[],results=[],teams=new Map(),splits=new Map(),out=[];
+ let zm='',bahn='',meet=name,ort='';
+ const event=(n,t)=>n+'|'+t;
+ const team=(id,n,t)=>[id,n,t].join('|');
  for(const line of text.split(/\r?\n/)){
   const i=line.indexOf(':');if(i<0)continue;
-  const k=line.slice(0,i),f=line.slice(i+1).split('(*')[0].split(';').map(s=>s.trim());
+  const k=line.slice(0,i).trim().toUpperCase(),f=line.slice(i+1).split('(*')[0].split(';').map(s=>s.trim());
   if(k==='VERANSTALTUNG'){meet=f[0];ort=f[1];bahn=f[2];zm=f[3]}
-  else if(k==='ABSCHNITT')days[f[0]]=f[1];
-  else if(k==='WETTKAMPF')wk[f[0]+f[1]]={ab:f[2],n:+f[3],m:+f[4],s:f[5]};
-  else if(k==='PNERGEBNIS')out.push({f,meet,ort,bahn,zm});
+  else if(k==='ABSCHNITT')days[f[0]]=properDate(f[1]);
+  else if(k==='WETTKAMPF')wk.set(event(f[0],f[1]),{ab:f[2],n:+f[3]||1,m:+f[4],s:ST[f[5]]||f[5],g:f[7],number:f[0],round:f[1]});
+  else if(k==='PNERGEBNIS')solo.push(f);
+  else if(k==='PERSON')people.set(f[2],f);
+  else if(k==='PERSONENERGEBNIS')results.push(f);
+  else if(k==='STAFFELPERSON')persons.push(f);
+  else if(k==='STERGEBNIS'||k==='STAFFELERGEBNIS'){
+   const full=k==='STERGEBNIS',key=full?team(f[6],f[0],f[1]):team(f[0],f[1],f[2]),cs=timeCs(full?f[9]:f[5]),ok=!(full?f[4]:f[6]);
+   const prev=teams.get(key);
+   if(ok&&cs>0)teams.set(key,prev&&(!prev.ok||prev.cs!==cs)?{ok:false,cs:0}:{ok:true,cs});
+   else teams.set(key,{ok:false,cs:0});
+  }else if(k==='STZWISCHENZEIT'){
+   const key=team(f[0],f[1],f[2]),pos=+f[3],dist=+f[4],cs=timeCs(f[5]);
+   if(pos>0&&dist>0&&cs>0){
+    if(!splits.has(key))splits.set(key,new Map());
+    const m=splits.get(key),sk=pos+'|'+dist;
+    m.set(sk,m.has(sk)&&m.get(sk)!==cs?0:cs);
+   }
+  }
  }
- return out.map(r=>{const w=wk[r.f[0]+r.f[1]];if(!w)return null;
-  const t=(r.f[13]||'').split(/[:,]/).map(Number);
-  return{name:r.f[5],id:r.f[6],jg:r.f[9],key:w.m+' m '+(ST[w.s]||w.s),m:w.m,bahn:r.bahn,sex:r.f[8],hand:r.zm==='HANDZEIT',
-   cs:t.length===4?((t[0]*60+t[1])*60+t[2])*100+t[3]:0,ok:!r.f[4],date:days[w.ab]||'',meet:r.meet,ort:r.ort,uid:[r.meet,days[w.ab],r.f[0],r.f[1],r.f[6],r.f[5]].join('|')}}).filter(Boolean);
+ const base=w=>({date:days[w.ab]||'',meet,ort,bahn,hand:zm==='HANDZEIT',timing:zm==='HANDZEIT'?'hand':zm||'',event:w.number});
+ function individual(w,n,id,jg,sex,cs,ok){
+  if(!w||w.n>1||!ok||!cs||!n||!w.m)return;
+  out.push({...base(w),name:n,id,jg,sex,key:w.m+' m '+w.s,m:w.m,cs,ok:true,kind:'individual'});
+ }
+ for(const f of solo)individual(wk.get(event(f[0],f[1])),f[5],f[6],f[9],f[8],timeCs(f[13]),!f[4]);
+ for(const f of results){
+  const p=people.get(f[0]);if(p)individual(wk.get(event(f[1],f[2])),p[0],p[1],p[4],p[3],timeCs(f[5]),!f[6]);
+ }
+ for(const f of persons){
+  const w=wk.get(event(f[1],f[2])),key=team(f[0],f[1],f[2]),t=teams.get(key),m=splits.get(key),pos=+f[5];
+  const own=who&&nameKey(f[3])===nameKey(who),warn=()=>{if(own)warnings.push('Staffel WK '+f[1]+': keine eindeutige gültige Teilzeit.')} ;
+  if(!w||w.n<2||!t?.ok||pos<1||pos>w.n){warn();continue}
+  const start=pos===1?0:m?.get((pos-1)+'|'+((pos-1)*w.m));
+  const measured=m?.get(pos+'|'+(pos*w.m));
+  const finish=pos===w.n?(measured&&measured!==t.cs?0:t.cs):measured;
+  if(start==null||(pos>1&&start<=0)||!finish||finish<=start||finish>t.cs){warn();continue}
+  const r=relayRow({...base(w),id:f[4]},w,pos,finish-start,f[6],f[7],f[3]);
+  if(r)out.push(r);else warn();
+ }
+ return out;
 }
 
 async function read(file){
@@ -50,8 +109,9 @@ function merge(rows){const m=new Map(all.map(r=>[idOf(r),r]));for(const r of row
 const $=id=>document.getElementById(id);
 const fmt=c=>(c>=6000?Math.floor(c/6000)+':':'')+String(Math.floor(c/100)%60).padStart(c>=6000?2:1,'0')+','+String(c%100).padStart(2,'0');
 const el=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e};
-const iso=d=>d.split('.').reverse().join('');
-const mark=r=>fmt(r.cs)+(r.hand?' H':'');
+const iso=d=>String(d||'').split('.').reverse().join('');
+const mark=r=>fmt(r.cs)+(r.hand?' H':r.timing==='semi'?' HA':'');
+const kindLabel=r=>kindOf(r)==='individual'?'Einzelstart':(kindOf(r)==='relay-lead'?'Startschwimmer':'Wechselstart')+' ('+r.relayPosition+'/'+r.relaySize+(r.mixed?' · Mixed':'')+')';
 const WA={25:{'50F':19.90,'100F':44.84,'200F':98.61,'400F':212.25,'800F':440.46,'1500F':846.88,'50R':22.11,'100R':48.16,'200R':105.12,'50B':24.95,'100B':55.28,'200B':119.52,'50S':21.32,'100S':47.68,'200S':106.85,'100L':49.28,'200L':108.88,'400L':234.81},
 50:{'50F':20.91,'100F':46.40,'200F':102.00,'400F':219.96,'800F':452.12,'1500F':870.67,'50R':23.55,'100R':51.60,'200R':111.92,'50B':25.95,'100B':56.88,'200B':125.48,'50S':22.27,'100S':49.45,'200S':110.34,'200L':112.69,'400L':242.50}};
 // DSV Masters 25 m, AK 20 / 25 / 30
@@ -62,33 +122,36 @@ const points=(ref,cs)=>ref?Math.floor(1000*(ref*100/cs)**3):null;
 const code=r=>r.m+r.key.split(' m ')[1].replace('Rücken','R')[0];
 const wa=r=>r.sex==='M'?points(WA[r.bahn]?.[code(r)],r.cs):null;
 function ms(r){
- const age=r.date.split('.')[2]-r.jg;if(r.sex!=='M'||r.bahn!=='25'||age<20||age>34)return null;
+ const age=String(r.date||'').split('.')[2]-r.jg;if(r.sex!=='M'||String(r.bahn)!=='25'||!Number.isFinite(age)||age<20||age>34)return null;
  const p=points(MS[code(r)]?.[age<25?0:age<30?1:2],r.cs);return p===null?null:Math.min(p,1250);
 }
 const MODES={zeit:r=>r.cs,ms,wa};
-const show_=(r,m)=>m==='zeit'?mark(r):MODES[m](r)+' P'+(r.hand?' H':'');
+const show_=(r,m)=>m==='zeit'?mark(r):(pbEligible(r)?'':'≈')+MODES[m](r)+' P'+(r.hand?' H':'');
 
 function chart(list){
  const mode=$('mode').value,v=MODES[mode];
- const l=list.filter(r=>v(r)!==null).sort((a,b)=>iso(a.date).localeCompare(iso(b.date)));
- if(!l.length)return document.createTextNode('Für diese Strecke gibt es keine Referenzzeit.');
+ const l=list.filter(r=>validDate(r.date)&&Number.isFinite(v(r))&&($('relayChart').checked||kindOf(r)==='individual')).sort((a,b)=>iso(a.date).localeCompare(iso(b.date)));
+ if(!l.length)return document.createTextNode('Keine Starts mit verfügbaren Werten für diese Ansicht.');
  const day=r=>{const[d,m,y]=r.date.split('.');return Date.UTC(y,m-1,d)/864e5};
  const x0=day(l[0]),x1=day(l.at(-1)),lo=Math.min(...l.map(v)),hi=Math.max(...l.map(v));
  const X=r=>x1>x0?70+(day(r)-x0)/(x1-x0)*480:310,Y=r=>hi>lo?30+(hi-v(r))/(hi-lo)*130:95;
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
  svg.setAttribute('viewBox','0 0 620 200');svg.style.width='100%';
  const add=(t,a,text)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(text)e.textContent=text;svg.append(e);return e};
- add('polyline',{points:l.map(r=>X(r)+','+Y(r)).join(' '),fill:'none',stroke:'var(--ac)','stroke-width':2});
+ const series=[l.filter(pbEligible),l.filter(r=>!pbEligible(r))];
+ for(let i=0;i<series.length;i++){const rows=series[i];if(rows.length>1)add('polyline',{points:rows.map(r=>X(r)+','+Y(r)).join(' '),fill:'none',stroke:i?'#d18b27':'var(--ac)','stroke-width':2,'stroke-dasharray':i?'5 4':'none'})}
  for(const r of l){
-  const c=add('circle',{cx:X(r),cy:Y(r),r:5,stroke:'var(--ac)','stroke-width':2,fill:r.hand?'var(--card)':'var(--ac)'});
-  const t=document.createElementNS(ns,'title');t.textContent=r.date+' · '+show_(r,mode)+' · '+r.ort;c.append(t);
+  const relay=kindOf(r)!=='individual',color=relay?'#d18b27':'var(--ac)',fill=r.hand?'var(--card)':color;
+  const c=relay?add('rect',{x:X(r)-4.5,y:Y(r)-4.5,width:9,height:9,stroke:color,'stroke-width':2,fill}):add('circle',{cx:X(r),cy:Y(r),r:5,stroke:color,'stroke-width':2,fill});
+  const t=document.createElementNS(ns,'title');t.textContent=r.date+' · '+show_(r,mode)+' · '+kindLabel(r)+' · '+r.meet;c.append(t);
   add('text',{x:X(r),y:Y(r)-12,'text-anchor':'middle',fill:'var(--tx)','font-size':14},show_(r,mode));
  }
  for(const r of x1>x0?[l[0],l.at(-1)]:[l[0]])add('text',{x:X(r),y:192,'text-anchor':'middle',fill:'var(--tx)','font-size':13},r.date);
  return svg;
 }
 function label(list){
- const min=a=>a.reduce((m,r)=>r.cs<m.cs?r:m),best=min(list),e=list.filter(r=>!r.hand);
+ const min=a=>a.reduce((m,r)=>r.cs<m.cs?r:m),best=list.length?min(list):null,e=list.filter(r=>!r.hand);
+ if(!best)return '–';
  return mark(best)+(best.hand&&e.length?' (ohne H: '+fmt(min(e).cs)+')':'');
 }
 function linesOf(items){
@@ -96,77 +159,155 @@ function linesOf(items){
  for(const it of items){if(!it.str.trim())continue;const y=it.transform[5];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r)rows.push(r={y,p:[]});r.p.push([it.transform[4],it.str])}
  return rows.sort((a,b)=>b.y-a.y).map(r=>r.p.sort((a,b)=>a[0]-b[0]).map(p=>p[1]).join(' ').replace(/\s+/g,' ').trim());
 }
-function parsePdfLines(lines,who,file){
- const[last,first]=who.split(',').map(s=>(s||'').trim());
- if(!last||!first)return[];
- const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
- const hit=new RegExp('^\\d+\\. '+esc(first)+' '+esc(last)+'(?: \\(([MWD])\\))? (\\d{4})(?:/AK ?\\d+)? .*?(\\d{1,2}(?::\\d{2}){1,2},\\d{2})','i');
- const all=lines.join('\n');
- const date=(all.match(/\bam (\d\d\.\d\d\.\d{4})/)||[])[1]||'';
- const bahn=(all.match(/Bahnen [áaà] (25|50) ?m/i)||[])[1]||'';
- const hand=/Handzeit/i.test(all);
- const i=lines.findIndex(l=>/^Veranstalter:.*Protokoll$/.test(l));
- const meet=((i>0?lines[i-1]:lines.find(l=>/.{8} Protokoll$/.test(l)))||file).replace(/ Protokoll$/,'');
- let ev=null,day=date;const out=[];
+function parsePdfLines(lines,who,file,warnings=[]){
+ if(!who.trim())return[];
+ const target=nameKey(who),all=lines.join('\n'),out=[];
+ const gender=s=>/mixed|gemischt/i.test(s)?'X':/weiblich|frauen|damen/i.test(s)?'W':/männlich|männer|herren/i.test(s)?'M':'';
+ const stroke=s=>({freistil:'Freistil',rücken:'Rücken',brust:'Brust',schmetterling:'Schmetterling',delfin:'Schmetterling',lagen:'Lagen'}[s.toLowerCase()]);
+ const distPattern=/^(?:(\d+)\s*[x×]\s*)?(\d+)\s*m\s*(Freistil|Rücken|Brust|Schmetterling|Delfin|Lagen)(?:staffel)?(?:\s+(.*))?/i;
+ const dmy=/\b(\d{1,2}\.\d{1,2}\.\d{4})\b/;
+ const months=['januar','februar','märz','april','mai','juni','juli','august','september','oktober','november','dezember'];
+ function dateIn(s){const x=s.match(dmy);if(x)return properDate(x[1]);const y=s.match(/\b(\d{1,2})\.\s+([A-Za-zÄÖÜäöü]+)\s+(\d{4})\b/i),m=y?months.indexOf(y[2].toLowerCase()):-1;return m>=0?properDate(y[1]+'.'+(m+1)+'.'+y[3]):''}
+ const range=all.match(/\bvom\s+(\d{1,2}\.\d{1,2}\.\d{4})\s+bis\s+(\d{1,2}\.\d{1,2}\.\d{4})/i);
+ const single=range&&range[1]!==range[2]?'':dateIn(lines.find(l=>/^am\s+\d/i.test(l))||lines.find(l=>/\bam\s+\d{2}\.\d{2}\.\d{4}/i.test(l))||'');
+ const bahn=(all.match(/Bahnen\s*[áaà]?\s*(25|50)\s*m\b/i)||all.match(/\b(25|50)\s*m\s*[-–]?\s*Bahn\b/i)||all.match(/Wettkampfbecken\s+ist\s+(25|50)\s+Meter\s+lang/i)||[])[1]||'';
+ const hand=/Handzeit(?:nahme)?/i.test(all),timing=hand?'hand':/Halbautomatik|halbautomatische/i.test(all)?'semi':/Automatische Zeitnahme|elektronische Zeitmessung/i.test(all)?'auto':'';
+ const cover=lines.findIndex((l,i)=>i<20&&/^protokoll$/i.test(l)&&lines[i+1]&&!/^\d{1,2}\.\s*[A-ZÄÖÜ]+$/.test(lines[i+1]));
+ const meet=(cover>=0&&/\b(?:vom|am)\s+\d|\d{1,2}\.\s*-/.test(lines[cover+2]||'')?lines[cover+1]:((lines.find(l=>/\s(?:Anzahl Meldungen|Protokoll)\s+am\s+\d/i.test(l))||'').split(/\s(?:Anzahl Meldungen|Protokoll)\s+am/i)[0]||lines.find(l=>/\d+\.\s+Deutsche Meisterschaften Schwimmen/i.test(l))?.replace(/^\S+\s+|\s+Seite\s+\d+$/g,'')||file));
+ const title=meet.replace(/\s+Protokoll$/i,'');
+ let ev=null,day=single,team=null,awaitEvent='',unresolved=[];
+ const base=()=>({date:day,meet:title,ort:'',bahn,hand,timing,event:ev.number});
+ function add(r){if(r){out.push(r);if(!r.date)unresolved.push(r)}}
+ function flush(){
+  if(!team||!ev?.n||team.invalid||team.members.length!==ev.n){if(team?.members.some(p=>nameKey(p.name)===target))warnings.push('Staffel WK '+ev?.number+': Besetzung oder Ergebnis unvollständig.');team=null;return}
+  const a=team.members;
+  for(let i=0;i<a.length;i++){
+   const p=a[i],pos=i+1;if(nameKey(p.name)!==target)continue;
+   const start=i===0?0:a[i-1].end;
+   const end=p.end||(pos===ev.n?team.total:0);
+   if(end>team.total||pos===ev.n&&end!==team.total){warnings.push('Staffel WK '+ev.number+': widersprüchliche Endzeit.');continue}
+   // The final cumulative time is sometimes printed as a "split" for a
+   // roster with no intermediate times. Never treat that as a leg.
+   const diff=end&&start!=null&&end>start?end-start:0;
+   const direct=p.direct&&end&&p.direct<=end&&(pos===1||p.direct<end)?p.direct:0;
+   if(diff&&direct&&Math.abs(diff-direct)>1){warnings.push('Staffel WK '+ev.number+': widersprüchliche Teilzeit.');continue}
+   const cs=diff||direct;
+   const row=relayRow({...base()},ev,pos,cs,p.sex||(/^[MW]$/.test(ev.g)?ev.g:''),p.jg,who.trim());
+   if(row)add(row);else warnings.push('Staffel WK '+ev.number+': keine eindeutige individuelle Teilzeit/Schwimmart.');
+  }
+  team=null;
+ }
+ function section(newDay){flush();ev=null;awaitEvent='';day=newDay||single;unresolved=[]}
+ function setEvent(num,desc){
+  const m=desc.match(distPattern);
+  if(!m){flush();ev=null;return}
+  const next={number:num,n:m[1]?+m[1]:0,m:+m[2],s:stroke(m[3]),g:gender(m[4]||'')};
+  if(ev&&ev.number===next.number&&ev.m===next.m&&ev.s===next.s&&ev.n===next.n)return;
+  flush();ev=next;
+ }
+ const times=s=>Array.from(s.matchAll(new RegExp(TIME,'g'))).map(m=>timeCs(m[0])).filter(Boolean);
  for(const l of lines){
-  let m;
-  if(m=l.match(/^Abschnitt \d+ - \S+ (\d\d\.\d\d\.\d{4})/))day=m[1];
-  else if(m=l.match(/^(?:noch )?Wettkampf \d+ - (?:(\d+) ?x ?)?(\d+) ?m (Freistil|Rücken|Brust|Schmetterling|Lagen)( weiblich| männlich| mixed)?/))ev={staffel:m[1],m:+m[2],s:m[3],g:(m[4]||'').trim()};
-  else if(ev&&!ev.staffel&&(m=l.match(hit))){
-   const t=m[3].split(/[:,]/).map(Number);while(t.length<4)t.unshift(0);
-   out.push({name:last+', '+first,jg:m[2],sex:m[1]||(ev.g==='männlich'?'M':ev.g==='weiblich'?'W':''),key:ev.m+' m '+ev.s,m:ev.m,bahn,hand,ok:true,cs:((t[0]*60+t[1])*60+t[2])*100+t[3],date:day,meet,ort:''});
+  let m,d;
+  if((/^Abschnitt\s+\d+\s*[-:]|^\d+\.\s*Abschnitt\s*[-:]/i.test(l))&&(d=dateIn(l))){section(d);continue}
+  if((/^.{1,60},\s*den\s+\d/i.test(l))&&(d=dateIn(l))){flush();for(const r of unresolved)r.date=d;unresolved=[];continue}
+  if(/^Abschnittende\b/i.test(l)){section('');continue}
+  if(m=l.match(/^(?:noch\s+)?Wettkampf\s+(\d+)\s*[-–:]\s*(.*)$/i)){setEvent(m[1],m[2]);continue}
+  if(m=l.match(/^Fortsetzung Wettkampf-Nr\.\s*(\d+)\s*\((.*?)\s*[-–]\s*.*\)$/i)){setEvent(m[1],m[2]);continue}
+  if(m=l.match(/^Wettkampf-Nr\.\s*(\d+)\s*$/i)){flush();ev=null;awaitEvent=m[1];continue}
+  if(awaitEvent){const n=awaitEvent;awaitEvent='';setEvent(n,l);continue}
+  if(/^Wettkampffolge|^Punktbester Schwimmer|^Mehrkampfwertung|^Mannschaftspokal|^Endlaufsch.*|^Finale.*\||^Platz .*Gesamtzeit|^Wk \d+|^Wertung\s+\d|^Zwischenstand|^Anzahl Meldungen/i.test(l)){flush();ev=null;continue}
+  if(!ev)continue;
+  if(ev.n){
+   if(/^(?:disqualifiziert|nicht am Start|nicht angetreten|abgemeldet|aufgegeben|disq\b|DNS\b|DSQ\b)/i.test(l)){if(team&&team.members.length<ev.n)team.invalid=true;flush();continue}
+   if(m=l.match(/^\d+\.?\s+\d+\.\s*(?:Mannschaft|Staffel)\b(.*)$/i)){
+    flush();const t=times(m[1]);if(t.length)team={total:t.at(-1),members:[],invalid:false};continue
+   }
+   if(!team)continue;
+   if(m=l.match(/^([^\d].*?)\s+(\d{4})(?:\s*\(([MWD])\))?(?:\s+|$)(.*)$/i)){
+    const rest=m[4],pos=team.members.length+1;
+    if(pos>ev.n)continue;
+    // EasyWk: cumulative split plus leg in parentheses. Some old PDFs
+    // print wrong distance labels. Check roster order and time arithmetic.
+    const chunks=[...rest.matchAll(new RegExp(String.raw`(\d+)\s*m\s*:\s*(${TIME})(?:\s*\(\s*(${TIME})\s*\))?`,'gi'))];
+    let end=0,direct=0;
+    if(chunks.length){const c=chunks.find(x=>+x[1]===pos*ev.m)||chunks.at(-1);end=timeCs(c[2]);direct=timeCs(c[3])}
+    // Titanium result: reaction followed by cumulative intermediate/end times.
+    else if(/^\s*[+-]\s*\d+[.,]\d{2}\s+/.test(rest)){const t=times(rest.replace(/^\s*[+-]\s*\d+[.,]\d{2}\s+/,''));end=t.at(-1)||0}
+    else if(rest.trim())continue; // unrelated line
+    team.members.push({name:m[1],jg:m[2],sex:m[3],end:end||null,direct});
+   }
+   continue
+  }
+  if(m=l.match(/^\d+\.?\s+(.+?)\s+(\d{4})(?:\s*\(([MWD])\))?(?:\s*\/AK\s*\d+)?\s+(.+)$/i)){
+   if(nameKey(m[1])!==target)continue;
+   const tail=m[4].replace(/\s[+-]\s*\d+[.,]\d{2}\s+/,' '),t=times(tail);
+   if(t.length)add({...base(),name:who.trim(),jg:m[2],sex:m[3]||(/^[MW]$/.test(ev.g)?ev.g:''),key:ev.m+' m '+ev.s,m:ev.m,ok:true,cs:t[0],kind:'individual'});
   }
  }
+ flush();
  return out;
 }
-const idOf=r=>[r.date,r.bahn,r.key,r.cs,r.name.toLowerCase()].join('|');
+const idOf=r=>[r.date,r.bahn,r.key,r.cs,nameKey(r.name),kindOf(r),r.relayPosition||''].join('|');
 let pdfLib;
-async function readPdf(file,who){
+async function readPdf(file,who,warnings=[]){
  const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
  pdfLib??=await import(base+'pdf.min.mjs');pdfLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
  const doc=await pdfLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise,lines=[];
- for(let i=1;i<=doc.numPages;i++)lines.push(...linesOf((await(await doc.getPage(i)).getTextContent()).items));
- return parsePdfLines(lines,who,file.name);
+ try{for(let i=1;i<=doc.numPages;i++)lines.push(...linesOf((await(await doc.getPage(i)).getTextContent()).items));
+ return parsePdfLines(lines,who,file.name,warnings)}finally{await doc.destroy()}
 }
 let pending=[];
 function preview(){
  const box=$('pre');box.replaceChildren();if(!pending.length)return;
- box.append(el('h3','Aus PDF gelesen, bitte prüfen:'));
- const ul=el('ul');for(const r of pending)ul.append(el('li',r.date+' · '+(r.bahn||'?')+' m Bahn · '+r.key+' · '+mark(r)+' · '+r.meet));box.append(ul);
- const sel=el('select');
- if(pending.some(r=>!r.bahn)){for(const b of['25','50']){const o=el('option',b+'-m-Bahn');o.value=b;sel.append(o)}box.append(el('p','Bahnlänge nicht erkannt, bitte wählen:'),sel)}
- const yes=el('button','Übernehmen'),no=el('button','Verwerfen');
- yes.onclick=()=>{for(const r of pending)r.bahn||=sel.value;merge(pending);const ok=canSave&&save();pending=[];preview();show();if(!ok)$('msg').textContent+=' Speichern geht hier nicht.'};
+ box.append(el('h3','Import prüfen ('+pending.length+' Starts)'));
+ const selected=[];
+ for(const r of pending){
+  const row=el('div');row.className='import-row';
+  const check=el('input');check.type='checkbox';check.checked=true;
+  const label=el('label');label.append(check,document.createTextNode(' '+(r.date||'?')+' · '+(r.bahn||'?')+' m Bahn · '+r.key+' · '+mark(r)+' · '+kindLabel(r)+' · '+r.meet));row.append(label);
+  if(!validDate(r.date)){const d=el('input');d.type='date';d.setAttribute('aria-label','Wettkampfdatum');d.onchange=()=>{r.date=d.value.split('-').reverse().join('.')};row.append(d)}
+  if(!['25','50'].includes(String(r.bahn))){const sel=el('select');sel.setAttribute('aria-label','Bahnlänge');for(const b of['','25','50']){const o=el('option',b?b+'-m-Bahn':'Bahnlänge wählen');o.value=b;sel.append(o)}sel.onchange=()=>{r.bahn=sel.value};row.append(sel)}
+  if(!r.sex){const sel=el('select');sel.setAttribute('aria-label','Geschlecht für Punkte (optional)');for(const [v,t] of [['','Geschlecht unbekannt'],['M','männlich'],['W','weiblich'],['D','divers']]){const o=el('option',t);o.value=v;sel.append(o)}sel.onchange=()=>{r.sex=sel.value};row.append(sel)}
+  selected.push({r,check});box.append(row)
+ }
+ const yes=el('button','Übernehmen'),no=el('button','Verwerfen'),status=el('p');
+ yes.onclick=()=>{const rows=selected.filter(x=>x.check.checked).map(x=>x.r);
+  if(rows.some(r=>!validDate(r.date)||!['25','50'].includes(String(r.bahn)))){status.textContent='Bitte für jeden ausgewählten Start ein gültiges Datum und eine Bahnlänge angeben.';return}
+  const before=all.length;merge(rows);const ok=canSave&&save();pending=[];preview();show();$('msg').textContent+=' '+(all.length-before)+' neu.'+(ok?' Gespeichert.':' Speichern geht hier nicht.')};
  no.onclick=()=>{pending=[];preview()};
- box.append(yes,no);
+ box.append(yes,no,status);
 }
 function show(){
- const who=$('who').value.trim().toLowerCase(),g={},seen=new Set();
- for(const r of all){if(r.name.toLowerCase()!==who||!r.ok||!r.cs||seen.has(idOf(r)))continue;seen.add(idOf(r));(g[r.bahn+'|'+r.key]??=[]).push(r)}
+ const who=nameKey($('who').value),g={},seen=new Set();let singles=0,relays=0;
+ for(const r of all){if(nameKey(r.name)!==who||!r.ok||!r.cs||seen.has(idOf(r)))continue;seen.add(idOf(r));kindOf(r)==='individual'?singles++:relays++;(g[r.bahn+'|'+r.key]??=[]).push(r)}
  $('out').replaceChildren();
- $('msg').textContent=all.length?seen.size+' gültige Einzelstarts gefunden.':'';
+ $('msg').textContent=all.length?singles+' Einzelstarts · '+relays+' Staffelstarts gefunden.':'';
  let last='';
  for(const list of Object.values(g).sort((a,b)=>a[0].bahn-b[0].bahn||a[0].key.localeCompare(b[0].key,'de',{numeric:true}))){
   if(list[0].bahn!==last){last=list[0].bahn;$('out').append(el('h2',last+'-m-Bahn'))}
   list.sort((a,b)=>iso(b.date).localeCompare(iso(a.date)));
   const d=el('details'),s=el('summary'),ul=el('ul');
-  s.append(el('span',list[0].key),el('b',label(list)));
-  for(const r of list)ul.append(el('li',r.date+' · '+mark(r)+' · Masters '+(ms(r)??'–')+' · offen '+(wa(r)??'–')+' · '+r.ort+' · '+r.meet));
+  const pb=list.filter(pbEligible),separate=list.filter(r=>!pbEligible(r)),times=el('span');times.className='summary-times';
+  times.append(el('b','Bestzeit: '+label(pb)));
+  if(separate.length){times.append(el('br'),el('span','Staffel separat: '+label(separate)))}
+  s.append(el('span',list[0].key),times);
+  for(const r of list){const p=pbEligible(r)?'':'≈ ';ul.append(el('li',r.date+' · '+mark(r)+' · '+kindLabel(r)+' · Masters '+(ms(r)==null?'–':p+ms(r))+' · offen '+(wa(r)==null?'–':p+wa(r))+' · '+(r.ort?r.ort+' · ':'')+r.meet+(r.relayEvent?' · '+r.relayEvent:'')))}
   d.append(s,chart(list),ul);$('out').append(d);
  }
 }
-$('who').oninput=$('mode').onchange=show;
+$('who').oninput=$('mode').onchange=$('relayChart').onchange=show;
 $('exp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({who:$('who').value,results:all})],{type:'application/json'}));a.download='swimming-stats-sicherung.json';a.click()};
 $('del').onclick=()=>{const b=$('del');if(b.textContent!=='Wirklich löschen?'){b.textContent='Wirklich löschen?';return}b.textContent='Alles löschen';all=[];save();show()};
 show();
-$('files').onchange=async e=>{const bad=[],before=all.length,who=$('who').value.trim().toLowerCase();
+$('files').onchange=async e=>{const bad=[],warnings=[],before=all.length,who=nameKey($('who').value);
  if(!who&&[...e.target.files].some(f=>!f.name.toLowerCase().endsWith('.json'))){$('msg').textContent='Bitte zuerst deinen Namen eintragen.';e.target.value='';return}
- for(const f of e.target.files){try{
-  if(f.name.toLowerCase().endsWith('.pdf')){const rows=await readPdf(f,$('who').value.trim());if(rows.length)pending.push(...rows);else bad.push(f.name+' (keine Starts gefunden)')}
+ for(const f of e.target.files){$('msg').textContent='Lese '+f.name+'…';try{
+  if(f.name.toLowerCase().endsWith('.pdf')){const notes=[];const rows=await readPdf(f,$('who').value.trim(),notes);warnings.push(...notes.map(n=>f.name+': '+n));if(rows.length)pending.push(...rows);else bad.push(f.name+' (keine Starts gefunden)')}
   else if(f.name.toLowerCase().endsWith('.json')){const s=JSON.parse(await f.text());merge(s.results);if(s.who)$('who').value=s.who}
-  else for(const t of await read(f))merge(parse(t,f.name).filter(r=>r.name.toLowerCase()===who));
+  else {const notes=[],rows=(await read(f)).flatMap(t=>parse(t,f.name,notes,who)).filter(r=>nameKey(r.name)===who);warnings.push(...notes.map(n=>f.name+': '+n));if(rows.length)pending.push(...rows);else bad.push(f.name+' (keine Starts mit Zeiten gefunden)')}
  }catch{bad.push(f.name)}}
  const ok=canSave&&save();
- show();$('msg').textContent+=' '+(all.length-before)+' neu.'+(ok?' Gespeichert.':' Speichern geht hier nicht, bitte die heruntergeladene Datei im Browser öffnen.');e.target.value='';preview();if(bad.length)$('msg').textContent+=' Nicht lesbar: '+bad.join(', ')};
+ show();if(all.length>before)$('msg').textContent+=' '+(all.length-before)+' aus Sicherung übernommen.'+(ok?' Gespeichert.':' Speichern geht hier nicht.');e.target.value='';pending=[...new Map(pending.map(r=>[idOf(r),r])).values()];preview();if(bad.length)$('msg').textContent+=' Nicht lesbar/keine Ergebnisse: '+bad.join(', ');if(warnings.length)$('msg').textContent+=' — '+[...new Set(warnings)].join(' | ')};
 if(globalThis.navigator?.serviceWorker&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 </script></body></html>
+
