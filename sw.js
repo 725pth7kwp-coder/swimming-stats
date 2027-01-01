@@ -1,6 +1,6 @@
-const C='swimming-stats-v4',F=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
+const C='swimming-stats-v5',F=['./','index.html','pdf-reader.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(new URL(f,self.registration.scope),{cache:'reload'})))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(Promise.all(['swimming-stats','swimming-stats-v2','swimming-stats-v3'].map(key=>caches.delete(key))).then(()=>self.clients.claim())));
+self.addEventListener('activate',e=>e.waitUntil(Promise.all(['swimming-stats','swimming-stats-v2','swimming-stats-v3','swimming-stats-v4'].map(key=>caches.delete(key))).then(()=>self.clients.claim())));
 self.addEventListener('message',e=>{if(e.data?.type==='SWIM_SYNC_SAFE')e.ports[0]?.postMessage('SWIM_SYNC_SAFE_V1')});
 // Never intercept or cache API or other cross-origin requests, nor credentials.
 self.addEventListener('fetch',e=>{
