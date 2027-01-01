@@ -16,11 +16,14 @@
 @media(max-width:350px){.tab{font-size:11px;padding:10px 4px}.tab-count{display:none}.best-secondary{border:0;padding:0}.page-head h1{font-size:23px}.period{display:none}}
 .chart-head .mode{min-width:0;max-width:155px}.mode select{max-width:100%}.chart-detail-slot{position:static;clear:both}
 @media(max-width:680px){.chart-head .mode{max-width:135px}.mode select{font-size:12px;padding:7px 4px}}
+
+.import-panel{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(250px,1fr);gap:16px;align-items:start}.import-panel .panel{padding:20px;min-width:0}.import-panel h2{font-size:18px;margin:0 0 12px}.import-panel h3{font-size:15px;margin:12px 0 8px}.upload-zone{border:2px dashed var(--line);border-radius:14px;padding:24px 16px;text-align:center;background:var(--bg);cursor:pointer}.upload-zone:hover,.upload-zone.drag{border-color:var(--ac);background:var(--ac-soft)}.upload-zone input{max-width:100%;margin-top:12px}.upload-zone strong{display:block;font-size:16px}.import-panel .hint{margin:8px 0}.import-panel .button-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.import-result{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.import-result summary{cursor:pointer;font-size:12px;color:var(--ac-strong);margin-top:8px}.import-result-title{display:flex;align-items:start;gap:8px}.import-result-title input{margin-top:5px}.import-result-title strong{display:block}.import-meta{font-size:12px;color:var(--muted);margin:2px 0}.import-state{font-size:12px;color:var(--muted)}.import-state.new{color:var(--ac-strong);font-weight:650}.import-state.warning{color:var(--danger)}.import-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.import-fields label{font-size:12px;min-width:0}.import-fields input,.import-fields select,.write-box input{display:block;width:100%;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:7px}.write-box{margin-top:16px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:12px}.write-box label{font-size:12px;display:block;margin:10px 0}.source-item{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.source-item strong{display:block;font-size:13px;font-weight:650}.source-list{max-height:520px;overflow:auto}.batch-item{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.tab{min-width:0}
+@media(max-width:680px){.import-panel{grid-template-columns:1fr}.import-panel .panel{padding:15px}.import-fields{grid-template-columns:1fr 1fr}.tabs{flex-wrap:wrap}.tab{flex:1 1 43%;white-space:normal}.upload-zone{padding:18px 10px}}
 </style></head><body>
 <header class="app-header"><div class="header-inner"><div class="brand"><div class="brand-mark" aria-hidden="true">≈</div>Swimming-Stats</div><div class="header-actions"><span class="sync-indicator" id="syncBadge" role="status">Nicht verbunden</span><button class="button button-primary" id="syncShortcut">Synchronisieren</button></div></div></header>
 <main class="shell">
 <div class="page-head"><div><h1>Meine Schwimmzeiten</h1><p class="athlete" id="athlete">Persönliches Profil</p></div><div class="period" id="period"></div></div>
-<nav class="tabs" role="tablist" aria-label="Ansichten"><button class="tab" id="tabSingle" type="button" role="tab" aria-selected="true" aria-controls="racePanel">Einzelzeiten <span class="tab-count" id="singleCount">0</span></button><button class="tab" id="tabRelay" type="button" role="tab" aria-selected="false" aria-controls="racePanel">Staffeln <span class="tab-count" id="relayCount">0</span></button><button class="tab" id="tabSettings" type="button" role="tab" aria-selected="false" aria-controls="settingsPanel">Daten & Einstellungen</button></nav>
+<nav class="tabs" role="tablist" aria-label="Ansichten"><button class="tab" id="tabSingle" type="button" role="tab" aria-selected="true" aria-controls="racePanel">Einzelzeiten <span class="tab-count" id="singleCount">0</span></button><button class="tab" id="tabRelay" type="button" role="tab" aria-selected="false" aria-controls="racePanel">Staffeln <span class="tab-count" id="relayCount">0</span></button><button class="tab" id="tabImport" type="button" role="tab" aria-selected="false" aria-controls="importPanel">Protokollimport</button><button class="tab" id="tabSettings" type="button" role="tab" aria-selected="false" aria-controls="settingsPanel">Daten & Einstellungen</button></nav>
 <section id="racePanel" role="tabpanel" aria-labelledby="tabSingle">
 <div class="overview" id="overview"></div>
 <div class="section-tools"><h2>Leistungsentwicklung</h2><div class="segmented" aria-label="Bahnlänge"><button class="segment" type="button" data-pool="all" aria-pressed="true">Alle Bahnen</button><button class="segment" type="button" data-pool="25" aria-pressed="false">25 m</button><button class="segment" type="button" data-pool="50" aria-pressed="false">50 m</button></div></div>
@@ -29,9 +32,15 @@
 <aside class="panel disc-panel"><div class="disc-title"><h3>Disziplinen</h3><span class="disc-count" id="discCount"></span></div><div class="disc-list" id="discList"></div></aside>
 </div>
 </section>
+<section class="import-panel" id="importPanel" role="tabpanel" aria-labelledby="tabImport" hidden>
+<div class="panel"><h2>Protokolle importieren</h2><p class="hint" id="importProfile"></p>
+<div class="upload-zone" id="uploadZone"><strong>Dateien auswählen oder hierher ziehen</strong><input id="files" type="file" accept=".pdf,.dsv,.dsv6,.dsv7,.dsv8,.txt,.zip,.json" multiple aria-label="Schwimmprotokolle auswählen"><p class="hint">PDF, DSV6–8, ZIP oder JSON-Sicherung · Auswertung im Browser</p></div>
+<p id="msg" role="status" aria-live="polite"></p><div id="batch"></div><div id="pre"></div><div class="button-row"><button class="button" id="stageLocal" hidden>Nur lokal vorhandene Starts prüfen</button></div>
+</div>
+<aside class="panel"><h2>Importierte Protokolle</h2><p class="hint">Quellen der gespeicherten Ergebnisse. Ein Protokoll kann mehrere Starts enthalten.</p><div class="source-list" id="sourceList"></div></aside>
+</section>
 <section class="settings" id="settingsPanel" role="tabpanel" aria-labelledby="tabSettings" hidden>
-<div class="panel"><h2>Profil & Import</h2><label>Name wie im Protokoll<input id="who" placeholder="Nachname, Vorname"></label>
-<label>Neue Protokolle oder Sicherung hinzufügen<input id="files" type="file" multiple></label><p class="hint">PDF, DSV6–8, ZIP oder JSON-Sicherung</p><p id="msg" role="status"></p><div id="pre"></div></div>
+<div class="panel"><h2>Profil</h2><label>Name wie im Protokoll<input id="who" placeholder="Nachname, Vorname"></label><p class="hint">Neue Dateien werden im Reiter Protokollimport ausgewertet.</p><button class="button" id="openImport">Zum Protokollimport</button></div>
 <div class="panel"><h2>Private Datenbank</h2><details id="syncPanel" open><summary>GitHub-Verbindung</summary>
 <label>GitHub-Repository (Eigentümer/Repository)<input id="syncRepo" autocomplete="off" placeholder="name/swimming-stats-data" size="35"></label>
 <label>GitHub-Zugriffstoken (Fine-grained, nur Leserechte für Contents)<input id="syncToken" type="password" autocomplete="off" spellcheck="false" size="35"></label>
@@ -174,7 +183,7 @@ const show_=(r,m)=>m==='zeit'?mark(r):(pbEligible(r)?'':'≈')+MODES[m](r)+' P'+
 
 function timeMethod(r){return r.hand?'Handzeit':r.timing==='semi'?'Halbautomatik':r.timing==='auto'?'Automatisch':'Zeitnahme nicht angegeben'}
 function scoreLabel(r,fn){const n=fn(r);return n==null?'–':(pbEligible(r)?'':'≈ ')+n}
-const tabs={single:'tabSingle',relay:'tabRelay',settings:'tabSettings'};
+const tabs={single:'tabSingle',relay:'tabRelay',imports:'tabImport',settings:'tabSettings'};
 let dashboardTab='single',pool='all';
 const chosen={single:'',relay:''};
 const groupKey=r=>String(r.bahn)+'|'+r.key;
@@ -403,48 +412,151 @@ function parsePdfLines(lines,who,file,warnings=[]){
  return out;
 }
 const idOf=r=>[r.date,r.bahn,r.key,r.cs,nameKey(r.name),kindOf(r),r.relayPosition||''].join('|');
-let pdfLib;
+// The PDF library runs in an opaque sandbox, isolated from storage and tokens.
 async function readPdf(file,who,warnings=[]){
- const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
- pdfLib??=await import(base+'pdf.min.mjs');pdfLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
- const doc=await pdfLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise,lines=[];
- try{for(let i=1;i<=doc.numPages;i++)lines.push(...linesOf((await(await doc.getPage(i)).getTextContent()).items));
- return parsePdfLines(lines,who,file.name,warnings)}finally{await doc.destroy()}
+ const buffer=await file.arrayBuffer();
+ const lines=await new Promise((resolve,reject)=>{
+  const frame=document.createElement('iframe');frame.hidden=true;frame.setAttribute('sandbox','allow-scripts');frame.src='pdf-reader.html';
+  const cleanup=()=>{clearTimeout(timer);window.removeEventListener('message',onMessage);frame.remove()};
+  const fail=()=>{cleanup();reject(Error('PDF-Auswertung fehlgeschlagen.'))};
+  const timer=setTimeout(fail,120000);
+  function onMessage(e){if(e.source!==frame.contentWindow||e.origin!=='null')return;
+   if(e.data?.type==='swim-pdf-ready'){frame.contentWindow.postMessage({type:'swim-pdf-read',buffer},'*',[buffer]);return}
+   if(e.data?.type==='swim-pdf-result'&&Array.isArray(e.data.lines)&&e.data.lines.every(l=>typeof l==='string')){cleanup();resolve(e.data.lines)}
+   else if(e.data?.type==='swim-pdf-error')fail();
+  }
+  window.addEventListener('message',onMessage);document.body.append(frame);
+ });
+ return parsePdfLines(lines,who,file.name,warnings);
 }
-let pending=[];
+let pending=[],batchReports=[],importBusy=false,remoteProfile="",remoteRepo="";
+const remoteIds=new Set(),reviewSelection=new WeakMap();
+function assessRow(r,known,who){
+ try{validateRemote({who,results:[r]},who)}catch{return 'invalid'}
+ if(known.some(x=>idOf(x)===idOf(r)))return 'known';
+ // Strong conflict: identical numbered event at the same meet with a different time.
+ if(known.some(x=>x.event&&r.event&&String(x.event)===String(r.event)&&nameKey(x.name)===nameKey(r.name)&&x.date===r.date&&String(x.bahn)===String(r.bahn)&&x.key===r.key&&kindOf(x)===kindOf(r)&&(x.relayPosition||0)===(r.relayPosition||0)&&String(x.round||'')===String(r.round||'')&&(x.source&&x.source===r.source||x.meet&&nameKey(x.meet)===nameKey(r.meet))))return 'conflict';
+ return 'new';
+}
+function eligibleRows(rows,known,who){
+ const result=[],dupes=[];
+ for(const raw of rows){
+  const r={...raw,bahn:String(raw.bahn)},state=assessRow(r,[...known,...result],who);
+  if(state==='invalid')throw Error('Mindestens ein ausgewählter Start ist unvollständig oder ungültig.');
+  if(state==='conflict')throw Error('Ein Start hat einen abweichenden Zeitwert für denselben Wettkampf. Bitte die Quelle prüfen. Nichts wurde geschrieben.');
+  if(state==='known')dupes.push(r);else result.push(r);
+ }
+ return {rows:result,dupes};
+}
+function sourceGroups(rows,who){
+ const grouped=new Map();
+ for(const r of personalRows(rows,who)){
+  const source=String(r.source||'Quelle nicht erfasst');
+  if(!grouped.has(source))grouped.set(source,{source,rows:[],date:''});
+  const g=grouped.get(source);g.rows.push(r);if(iso(r.date)>iso(g.date))g.date=r.date;
+ }
+ return [...grouped.values()].sort((a,b)=>iso(b.date).localeCompare(iso(a.date))||a.source.localeCompare(b.source));
+}
+function sourceLabel(source){
+ try{const u=new URL(source);if(['http:','https:'].includes(u.protocol))return decodeURIComponent(u.pathname.split('/').filter(Boolean).at(-1)||u.hostname)}catch{}
+ return source;
+}
+function renderImportHistory(){
+ const box=$('sourceList');box.replaceChildren();const groups=sourceGroups(all,$('who').value);
+ $('stageLocal').hidden=remoteProfile!==nameKey($('who').value)||remoteRepo!==$('syncRepo').value.trim().toLowerCase()||!personalRows(all,$('who').value).some(r=>!remoteIds.has(idOf(r)));
+ if(!groups.length){box.append(el('p','Noch keine gespeicherten Protokolle.'));return}
+ for(const g of groups){const d=el('div');d.className='source-item';const title=el('strong',sourceLabel(g.source));title.title=g.source;const cloud=g.rows.filter(r=>remoteIds.has(idOf(r))).length;const meta=el('div',g.date+' · '+g.rows.length+' Starts'+(cloud?' · '+cloud+' synchronisiert':''));meta.className='import-meta';d.append(title,meta,el('div',g.rows[0].meet||''));box.append(d)}
+}
+function renderBatch(){
+ const box=$('batch');box.replaceChildren();
+ for(const b of batchReports){const d=el('div');d.className='batch-item';d.append(el('strong',b.name),el('div',b.error||b.count+' erkannte Starts'));for(const w of b.warnings||[])d.append(el('div',w));box.append(d)}
+}
 function preview(){
  const box=$('pre');box.replaceChildren();if(!pending.length)return;
- box.append(el('h3','Import prüfen ('+pending.length+' Starts)'));
- const selected=[];
+ box.append(el('h3','Ergebnisse prüfen'));
+ const who=$('who').value.trim(),summary=el('p');summary.className='hint';box.append(summary);
+ const selected=[],dateInput=d=>validDate(d)?d.split('.').reverse().join('-'):'';
+ const descriptions={new:'Neu',known:'Bereits vorhanden – wird nicht erneut importiert',invalid:'Angaben fehlen – bitte korrigieren',conflict:'Abweichende Zeit für denselben Wettkampf – prüfen'};
+ let locked=false;
+ const update=()=>{
+  let n=0,known=0,problem=0;const earlier=[];
+  for(const item of selected){const {r,check,state,desc}=item;let status=assessRow(r,[...all,...earlier],who);
+   if(status==='new'&&assessRow(r,pending.filter(other=>other!==r),who)==='conflict')status='conflict';
+   if(status==='new')earlier.push(r);
+   check.disabled=locked||status==='conflict'||status==='invalid'||status==='known'&&remoteIds.has(idOf(r));
+   if(check.disabled&&status!=='new'){check.checked=false;reviewSelection.set(r,false)}
+   state.textContent=status==='known'&&!remoteIds.has(idOf(r))?'Lokal vorhanden – kann noch in die Datenbank übernommen werden':descriptions[status];state.className='import-state '+(status==='new'?'new':status==='invalid'||status==='conflict'?'warning':'');
+   desc.textContent=(r.date||'?')+' · '+(r.bahn||'?')+' m Bahn · '+kindLabel(r)+' · '+timeMethod(r)+' · '+r.meet;
+   item.heading.textContent=r.key+' · '+(r.cs?mark(r):'Zeit fehlt');
+   if(check.checked&&!check.disabled)n++;if(status==='known')known++;if(status==='invalid'||status==='conflict')problem++;
+  }
+  summary.textContent=pending.length+' erkannt · '+n+' ausgewählt · '+known+' bereits lokal vorhanden · '+problem+' zu prüfen';
+  local.disabled=locked||n===0;write.disabled=locked||n===0;discard.disabled=locked;
+ };
  for(const r of pending){
-  const row=el('div');row.className='import-row';
-  const check=el('input');check.type='checkbox';check.checked=true;
-  const label=el('label');label.append(check,document.createTextNode(' '+(r.date||'?')+' · '+(r.bahn||'?')+' m Bahn · '+r.key+' · '+mark(r)+' · '+kindLabel(r)+' · '+r.meet));row.append(label);
-  if(!validDate(r.date)){const d=el('input');d.type='date';d.setAttribute('aria-label','Wettkampfdatum');d.onchange=()=>{r.date=d.value.split('-').reverse().join('.')};row.append(d)}
-  if(!['25','50'].includes(String(r.bahn))){const sel=el('select');sel.setAttribute('aria-label','Bahnlänge');for(const b of['','25','50']){const o=el('option',b?b+'-m-Bahn':'Bahnlänge wählen');o.value=b;sel.append(o)}sel.onchange=()=>{r.bahn=sel.value};row.append(sel)}
-  if(!r.sex){const sel=el('select');sel.setAttribute('aria-label','Geschlecht für Punkte (optional)');for(const [v,t] of [['','Geschlecht unbekannt'],['M','männlich'],['W','weiblich'],['D','divers']]){const o=el('option',t);o.value=v;sel.append(o)}sel.onchange=()=>{r.sex=sel.value};row.append(sel)}
-  selected.push({r,check});box.append(row)
+  const row=el('div');row.className='import-result';
+  const check=el('input');check.type='checkbox';check.checked=reviewSelection.get(r)??assessRow(r,all,who)==='new';check.setAttribute('aria-label',r.key+' '+mark(r)+' auswählen');
+  const label=el('label');label.className='import-result-title';const body=el('span'),heading=el('strong'),desc=el('div'),state=el('div');desc.className='import-meta';body.append(heading,desc,state);label.append(check,body);row.append(label);
+  const edit=el('details');edit.append(el('summary','Angaben korrigieren'));const fields=el('div');fields.className='import-fields';
+  function field(title,value,type,apply,options){const lab=el('label',title),input=el(type==='select'?'select':'input');if(type==='select'){for(const [v,t] of options){const o=el('option',t);o.value=v;input.append(o)}}else input.type=type;input.value=value;input.onchange=()=>{apply(input.value);if(assessRow(r,all,who)==='new'){check.checked=true;reviewSelection.set(r,true)}update()};lab.append(input);fields.append(lab)}
+  field('Datum',dateInput(r.date),'date',v=>r.date=v.split('-').reverse().join('.'));
+  field('Bahnlänge',String(r.bahn||''),'select',v=>r.bahn=v,[['','Bitte wählen'],['25','25 m'],['50','50 m']]);
+  field('Zeit (mm:ss,hh)',r.cs?fmt(r.cs):'','text',v=>r.cs=timeCs(v));
+  field('Zeitnahme',r.hand?'hand':r.timing==='semi'?'semi':r.timing==='auto'?'auto':'','select',v=>{r.timing=v;r.hand=v==='hand'},[['','Nicht angegeben'],['hand','Handzeit'],['semi','Halbautomatik'],['auto','Automatisch']]);
+  field('Wettkampf',r.meet||'','text',v=>r.meet=v.trim());field('Ort',r.ort||'','text',v=>r.ort=v.trim());
+  field('Geschlecht (Punkte)',r.sex||'','select',v=>r.sex=v,[['','Nicht angegeben'],['M','Männlich'],['W','Weiblich'],['D','Divers']]);
+  edit.append(fields,el('p','Nur Angaben korrigieren, die im Originalprotokoll eindeutig belegt sind.'));row.append(edit);
+  check.onchange=()=>{reviewSelection.set(r,check.checked);update()};
+  selected.push({r,check,state,desc,heading});box.append(row)
  }
- const yes=el('button','Übernehmen'),no=el('button','Verwerfen'),status=el('p');
- yes.onclick=()=>{const rows=selected.filter(x=>x.check.checked).map(x=>x.r);
-  if(rows.some(r=>!validDate(r.date)||!['25','50'].includes(String(r.bahn)))){status.textContent='Bitte für jeden ausgewählten Start ein gültiges Datum und eine Bahnlänge angeben.';return}
-  const before=all.length;merge(rows);const ok=canSave&&save();pending=[];preview();show();$('msg').textContent+=' '+(all.length-before)+' neu.'+(ok?' Gespeichert.':' Speichern geht hier nicht.')};
- no.onclick=()=>{pending=[];preview()};
- box.append(yes,no,status);
+ const actions=el('div');actions.className='button-row';
+ const local=el('button','Nur lokal übernehmen'),write=el('button','In private Datenbank speichern'),discard=el('button','Verwerfen');
+ for(const b of [local,write,discard])b.className='button';write.classList.add('button-primary');actions.append(write,local,discard);box.append(actions);
+ const status=el('p');status.setAttribute('role','status');box.append(status);
+ const writeBox=el('div');writeBox.className='write-box';writeBox.hidden=true;
+ let reviewedRepo='';const dest=el('p'),help=el('p','Separater Fine-grained Token mit Contents: Read and write ausschließlich für dieses private Repository. Wird nicht gespeichert.');help.className='hint';
+ const setup=el('a','Separaten Token erstellen');setup.href='https://github.com/settings/personal-access-tokens/new';setup.target='_blank';setup.rel='noopener noreferrer';
+ const label=el('label','Schreib-Token (nur für diesen Vorgang)'),token=el('input');token.type='password';token.autocomplete='off';token.spellcheck=false;label.append(token);
+ const commit=el('button','Ausgewählte Ergebnisse verbindlich speichern'),cancel=el('button','Abbrechen');commit.className='button button-primary';cancel.className='button';
+ const buttons=el('div');buttons.className='button-row';buttons.append(commit,cancel);writeBox.append(dest,help,setup,label,buttons);box.append(writeBox);
+ const picked=()=>selected.filter(x=>x.check.checked&&!x.check.disabled).map(x=>({...x.r,bahn:String(x.r.bahn)}));
+ const finish=(message)=>{token.value='';pending=[];preview();show();$('msg').textContent=message};
+ local.onclick=()=>{if(importBusy||syncBusy)return;try{const rows=eligibleRows(picked(),all,who).rows;merge(rows);const saved=canSave&&save();finish(rows.length+' neue Starts '+(saved?'lokal gespeichert.':'nur im Arbeitsspeicher.'));}catch(e){status.textContent=e.message}};
+ discard.onclick=()=>{if(importBusy||syncBusy)return;token.value='';pending=[];preview();$('msg').textContent='Vorschau verworfen.'};
+ write.onclick=()=>{if(importBusy||syncBusy)return;if(!$('syncRepo').value.trim()){status.textContent='Bitte zuerst das private Repository unter Daten & Einstellungen eintragen.';return}reviewedRepo=$('syncRepo').value.trim();dest.textContent='Ziel: '+reviewedRepo+' / results.json';writeBox.hidden=false;token.focus()};
+ cancel.onclick=()=>{token.value='';writeBox.hidden=true};
+ commit.onclick=async()=>{
+  if(locked||importBusy||syncBusy)return;
+  const rows=picked(),repo=$('syncRepo').value.trim(),secret=token.value.trim();token.value='';
+  if(repo!==reviewedRepo){status.textContent='Repository geändert. Bitte den Schreibvorgang neu öffnen.';writeBox.hidden=true;return}
+  if(nameKey(who)!==nameKey($('who').value)){status.textContent='Profil wurde geändert. Bitte importiere die Dateien erneut.';return}
+  if(!rows.length){status.textContent='Bitte mindestens einen Start auswählen.';return}
+  if(secret&&secret===$('syncToken').value.trim()){status.textContent='Bitte einen separaten Schreib-Token verwenden; der bisherige Lese-Token bleibt unverändert.';return}
+  locked=true;importBusy=true;update();commit.disabled=cancel.disabled=$('files').disabled=$('who').disabled=$('syncRepo').disabled=$('syncNow').disabled=$('syncDisconnect').disabled=$('del').disabled=true;
+  status.textContent='Prüfe und ergänze die private Datenbank …';
+  try{
+   await safeSyncWorker();const result=await appendPrivateResults(repo,secret,who,rows);
+   remoteProfile=nameKey(who);remoteRepo=repo.toLowerCase();remoteIds.clear();for(const r of result.data.results)remoteIds.add(idOf(r));
+   mergeRemote(result.data.results);const saved=canSave&&save();
+   finish(result.added+' neue Starts in GitHub gespeichert · '+result.duplicates+' bereits vorhanden.'+(saved?' Lokal synchronisiert.':' Lokales Speichern nicht möglich.'))
+  }catch(e){status.textContent=e instanceof TypeError?'Verbindung fehlgeschlagen. Bitte prüfen und erneut versuchen.':e.message;writeBox.hidden=false}
+  finally{locked=false;importBusy=false;commit.disabled=cancel.disabled=$('files').disabled=$('who').disabled=$('syncRepo').disabled=$('syncNow').disabled=$('syncDisconnect').disabled=$('del').disabled=false;if(pending.length)update()}
+ };
+ update();
 }
 function metric(label,value,sub){const d=el('div');d.className='metric';d.append(el('small',label),el('strong',value),el('span',sub));return d}
 function updateTabs(){
  for(const [key,id] of Object.entries(tabs)){$(id).setAttribute('aria-selected',String(key===dashboardTab));$(id).tabIndex=key===dashboardTab?0:-1}
- $('racePanel').hidden=dashboardTab==='settings';$('settingsPanel').hidden=dashboardTab!=='settings';$('racePanel').setAttribute('aria-labelledby',tabs[dashboardTab]||tabs.single)
+ $('racePanel').hidden=!['single','relay'].includes(dashboardTab);$('settingsPanel').hidden=dashboardTab!=='settings';$('importPanel').hidden=dashboardTab!=='imports';$('racePanel').setAttribute('aria-labelledby',tabs[dashboardTab]||tabs.single)
 }
-function activateTab(tab){dashboardTab=tab;updateTabs();if(tab!=='settings')show()}
+function activateTab(tab){dashboardTab=tab;show()}
 function show(){
  const rows=personalRows(all,$('who').value),singles=rows.filter(r=>inView(r,'single')),relays=rows.filter(r=>inView(r,'relay')),individualCount=singles.length-leadCount(singles);
  $('athlete').textContent=cleanName($('who').value)||'Persönliches Profil';
  $('singleCount').textContent=singles.length;$('relayCount').textContent=relays.length;
  const dates=rows.filter(r=>validDate(r.date)).map(r=>iso(r.date)).sort();$('period').textContent=dates.length?dates[0].slice(0,4)+(dates[0].slice(0,4)===dates.at(-1).slice(0,4)?'':'–'+dates.at(-1).slice(0,4)):'';
- $('msg').textContent=all.length?individualCount+' Einzelstarts · '+relays.length+' Staffelstarts gefunden. '+leadCount(singles)+' Startschwimmerzeiten auch bei Einzelzeiten.':'';
- updateTabs();if(dashboardTab==='settings')return;
+ $('importProfile').textContent=$('who').value.trim()?'Profil: '+cleanName($('who').value):'Bitte zuerst deinen Namen unter Daten & Einstellungen eintragen.';
+ updateTabs();if(dashboardTab==='imports'){renderImportHistory();return}if(dashboardTab==='settings')return;
  const view=dashboardTab==='single'?singles:relays;
  const filtered=view.filter(r=>pool==='all'||String(r.bahn)===pool),groups=dataGroups(rows,dashboardTab,pool),numMeets=new Set(filtered.map(r=>r.meet+'|'+(r.ort||'')+'|'+String(r.date).slice(-4))).size;
  $('overview').replaceChildren(metric(dashboardTab==='single'?'Einzelzeiten':'Staffelstarts',String(filtered.length),dashboardTab==='single'&&leadCount(filtered)?(filtered.length-leadCount(filtered))+' Einzel · '+leadCount(filtered)+(leadCount(filtered)===1?' Startstaffel':' Startstaffeln'):pool==='all'?'Alle Bahnlängen':pool+'-m-Bahn'),metric('Wettkämpfe',String(numMeets),'Mit Ergebnis'),metric('Disziplinen',String(groups.length),'Nach Bahnlänge'));
@@ -503,30 +615,59 @@ async function getPrivateResults(repo,token,who,request=fetch){
  if(meta.private!==true)throw Error('Aus Datenschutzgründen werden nur private Repositories verbunden.');
  return validateRemote(await load(root+'/contents/results.json','application/vnd.github.raw+json'),who);
 }
+// Append only to the existing private file using the exact blob SHA read with it.
+async function appendPrivateResults(repo,token,who,rows,request=fetch){
+ if(!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repo)||repo.endsWith('/.')||repo.endsWith('/..'))throw Error('Ungültiges Repository.');
+ if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error('Bitte einen separaten Fine-grained Schreib-Token verwenden.');
+ if(!who.trim()||!rows.length)throw Error('Keine ausgewählten Ergebnisse.');
+ validateRemote({who,results:rows},who);
+ const root='https://api.github.com/repos/'+repo;
+ const options={cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}};
+ const load=async url=>{const res=await request(url,options);if(!res.ok)throw Error('GitHub meldet HTTP '+res.status+'. Repository und Schreib-Token prüfen.');return res.json()};
+ const meta=await load(root);
+ if(meta.private!==true)throw Error('Nur private Repositories sind zulässig.');
+ const file=await load(root+'/contents/results.json');
+ if(file.type!=='file'||file.encoding!=='base64'||!file.content||!/^[a-f0-9]{40}$/.test(file.sha))throw Error('Datendatei konnte nicht sicher gelesen werden. Nichts wurde geschrieben.');
+ let data;try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(file.content.replace(/\s/g,'')),c=>c.charCodeAt(0))))}catch{throw Error('Datendatei ist nicht lesbar.')}
+ validateRemote(data,who);
+ const next=eligibleRows(rows,data.results,who);
+ if(!next.rows.length)return {data,added:0,duplicates:next.dupes.length};
+ const merged={...data,results:[...data.results,...next.rows]};validateRemote(merged,who);
+ const bytes=new TextEncoder().encode(JSON.stringify(merged,null,2)+'\n');let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const res=await request(root+'/contents/results.json',{...options,method:'PUT',headers:{...options.headers,'Content-Type':'application/json'},body:JSON.stringify({message:'Import bestätigter Schwimmergebnisse',content:btoa(binary),sha:file.sha})});
+ if(res.status===409||res.status===422)throw Error('GitHub hat die Änderung wegen eines Konflikts oder einer Validierungsregel abgelehnt. Bitte synchronisieren und erneut prüfen.');
+ if(!res.ok)throw Error('Speichern fehlgeschlagen (HTTP '+res.status+'). Schreibberechtigung prüfen.');
+ const result=await res.json();if(!result.commit?.sha)throw Error('GitHub hat den Commit nicht bestätigt. Bitte erst synchronisieren und prüfen.');
+ return {data:merged,added:next.rows.length,duplicates:next.dupes.length,commit:result.commit.sha};
+}
 let syncBusy=false;
 function syncStatus(msg){$('syncStatus').textContent=msg;const badge=$('syncBadge');badge.textContent=msg.startsWith('Rufe')?'Abgleich läuft…':msg.includes('neue Starts')?'Synchronisiert':msg.startsWith('Verbindung getrennt')?'Nicht verbunden':'Abgleich prüfen'}
 async function synchronize(){
- if(syncBusy)return;syncBusy=true;$('syncNow').disabled=$('syncDisconnect').disabled=true;
+ if(syncBusy||importBusy)return;syncBusy=true;$('syncNow').disabled=$('syncDisconnect').disabled=true;
  const repo=$('syncRepo').value.trim(),token=$('syncToken').value.trim(),remember=$('syncRemember').checked;
  try{
   syncStatus('Rufe die private Datenbank ab …');await safeSyncWorker();
   const remote=await getPrivateResults(repo,token,$('who').value.trim());
   // Guard against switching athletes while the fetch is pending.
   validateRemote(remote,$('who').value.trim());
-  const diff=mergeRemote(remote.results.map(r=>({...r,bahn:String(r.bahn)})));if(!$('who').value.trim())$('who').value=remote.who;
-  const saved=canSave&&save();show();
+  remoteProfile=nameKey(remote.who);remoteRepo=repo.toLowerCase();remoteIds.clear();for(const r of remote.results)remoteIds.add(idOf(r));
+ const diff=mergeRemote(remote.results.map(r=>({...r,bahn:String(r.bahn)})));if(!$('who').value.trim())$('who').value=remote.who;
+  const saved=canSave&&save();show();if(pending.length)preview();
   let note='';try{localStorage.removeItem(SYNC_KEY);if(remember)localStorage.setItem(SYNC_KEY,JSON.stringify({repo,token}));}catch{note=' Verbindung konnte nicht dauerhaft gespeichert werden.'}
   syncStatus(diff.added+' neue Starts · '+diff.updated+' aktualisierte Starts · '+remote.results.length+' in der Datenbank. '+(saved?'Lokal gespeichert.':'Nur im Arbeitsspeicher gespeichert.')+note);
  }catch(e){syncStatus(e instanceof TypeError?'Verbindung fehlgeschlagen. Internet und GitHub-Zugriff prüfen.':String(e.message||'Synchronisierung fehlgeschlagen.'))}
  finally{syncBusy=false;$('syncNow').disabled=$('syncDisconnect').disabled=false}
 }
-function disconnectSync(){try{localStorage.removeItem(SYNC_KEY)}catch{}$('syncToken').value='';$('syncRemember').checked=false;syncStatus('Verbindung getrennt. Bereits importierte Starts bleiben erhalten.')}
+function disconnectSync(){if(importBusy)return;remoteProfile=remoteRepo='';remoteIds.clear();try{localStorage.removeItem(SYNC_KEY)}catch{}$('syncToken').value='';$('syncRemember').checked=false;syncStatus('Verbindung getrennt. Bereits importierte Starts bleiben erhalten.');if(pending.length)preview();if(dashboardTab==='imports')renderImportHistory()}
 function initSync(){
  $('syncNow').onclick=synchronize;$('syncDisconnect').onclick=disconnectSync;
  $('syncRemember').onchange=()=>{if(!$('syncRemember').checked)try{localStorage.removeItem(SYNC_KEY)}catch{}};
  try{const c=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');if(c?.repo&&c?.token){$('syncRepo').value=c.repo;$('syncToken').value=c.token;$('syncRemember').checked=true;$('syncPanel').open=true;synchronize()}}catch{}
 }
-$('who').oninput=$('mode').onchange=show;
+$('who').oninput=()=>{remoteProfile=remoteRepo='';remoteIds.clear();if(pending.length){pending=[];preview();$('msg').textContent='Profil geändert. Bitte Dateien erneut auswählen.'}show()};$('mode').onchange=show;
+$('openImport').onclick=()=>activateTab('imports');
+$('syncRepo').oninput=()=>{remoteProfile=remoteRepo='';remoteIds.clear();if(pending.length)preview()};
+$('stageLocal').onclick=()=>{if(importBusy||syncBusy||remoteProfile!==nameKey($('who').value)||remoteRepo!==$('syncRepo').value.trim().toLowerCase())return;const rows=personalRows(all,$('who').value).filter(r=>!remoteIds.has(idOf(r))).map(r=>({...r}));for(const r of rows)reviewSelection.set(r,true);pending=[...new Map([...pending,...rows].map(r=>[idOf(r),r])).values()];preview();$('msg').textContent=rows.length+' lokal vorhandene Starts zur Prüfung. Es wurde noch nichts geschrieben.'};
 for(const [key,id] of Object.entries(tabs)){$(id).onclick=()=>activateTab(key);$(id).onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const keys=Object.keys(tabs),i=keys.indexOf(key),next=keys[e.key==='Home'?0:e.key==='End'?keys.length-1:(i+(e.key==='ArrowRight'?1:-1)+keys.length)%keys.length];activateTab(next);$(tabs[next]).focus()}}
 for(const b of document.querySelectorAll('[data-pool]'))b.onclick=()=>{pool=b.dataset.pool;show()};
 $('syncShortcut').onclick=()=>{if($('syncRepo').value.trim()&&$('syncToken').value.trim())synchronize();else activateTab('settings')};
@@ -534,15 +675,33 @@ let smallScreen=innerWidth<=680;window.addEventListener('resize',()=>{if((innerW
 $('exp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({who:$('who').value,results:all})],{type:'application/json'}));a.download='swimming-stats-sicherung.json';a.click()};
 $('del').onclick=()=>{const b=$('del');if(b.textContent!=='Wirklich löschen?'){b.textContent='Wirklich löschen?';return}b.textContent='Alles löschen';all=[];save();show()};
 show();
-$('files').onchange=async e=>{const bad=[],warnings=[],before=all.length,who=nameKey($('who').value);
- if(!who&&[...e.target.files].some(f=>!f.name.toLowerCase().endsWith('.json'))){$('msg').textContent='Bitte zuerst deinen Namen eintragen.';e.target.value='';return}
- for(const f of e.target.files){$('msg').textContent='Lese '+f.name+'…';try{
-  if(f.name.toLowerCase().endsWith('.pdf')){const notes=[];const rows=await readPdf(f,$('who').value.trim(),notes);warnings.push(...notes.map(n=>f.name+': '+n));if(rows.length)pending.push(...rows);else bad.push(f.name+' (keine Starts gefunden)')}
-  else if(f.name.toLowerCase().endsWith('.json')){const s=JSON.parse(await f.text());merge(s.results);if(s.who)$('who').value=s.who}
-  else {const notes=[],rows=(await read(f)).flatMap(t=>parse(t,f.name,notes,who)).filter(r=>nameKey(r.name)===who);warnings.push(...notes.map(n=>f.name+': '+n));if(rows.length)pending.push(...rows);else bad.push(f.name+' (keine Starts mit Zeiten gefunden)')}
- }catch{bad.push(f.name)}}
- const ok=canSave&&save();
- show();if(all.length>before)$('msg').textContent+=' '+(all.length-before)+' aus Sicherung übernommen.'+(ok?' Gespeichert.':' Speichern geht hier nicht.');e.target.value='';pending=[...new Map(pending.map(r=>[idOf(r),r])).values()];preview();if(bad.length)$('msg').textContent+=' Nicht lesbar/keine Ergebnisse: '+bad.join(', ');if(warnings.length)$('msg').textContent+=' — '+[...new Set(warnings)].join(' | ')};
+async function importFiles(files){
+ if(importBusy||syncBusy||!files.length)return;
+ let who=$('who').value.trim();
+ if(!who&&files.every(f=>f.name.toLowerCase().endsWith('.json'))){try{const data=validateRemote(JSON.parse(await files[0].text()),'');who=data.who;$('who').value=who}catch{}}
+ if(!who){$('msg').textContent='Bitte zuerst deinen Namen unter Daten & Einstellungen eintragen.';return}
+ importBusy=true;$('files').disabled=$('who').disabled=$('syncNow').disabled=$('syncDisconnect').disabled=$('del').disabled=true;
+ try{
+  batchReports=[];$('pre').hidden=true;$('stageLocal').disabled=true;
+  for(const f of files){$('msg').textContent='Lese '+f.name+'…';const warnings=[];let rows=[];
+   try{
+    if(f.size>100*1024*1024)throw Error('Datei ist größer als 100 MB.');
+    if(f.name.toLowerCase().endsWith('.pdf'))rows=await readPdf(f,who,warnings);
+    else if(f.name.toLowerCase().endsWith('.json')){const data=validateRemote(JSON.parse(await f.text()),who);rows=data.results}
+    else rows=(await read(f)).flatMap(t=>parse(t,f.name,warnings,who)).filter(r=>nameKey(r.name)===nameKey(who));
+    rows=rows.filter(r=>nameKey(r.name)===nameKey(who)&&r.ok&&Number.isInteger(r.cs)&&r.cs>0).map(r=>({...r,source:r.source||f.name}));
+    batchReports.push({name:f.name,count:rows.length,warnings:[...new Set(warnings)],error:rows.length?'':'Keine eindeutigen gültigen Starts gefunden.'});
+    pending.push(...rows)
+   }catch(e){batchReports.push({name:f.name,count:0,warnings,error:'Nicht verarbeitet: '+String(e.message||'Datei nicht lesbar')})}
+  }
+  pending=[...new Map(pending.map(r=>[idOf(r),r])).values()];renderBatch();preview();show();
+  $('msg').textContent=pending.length?pending.length+' Starts zur Prüfung. Es wurde noch nichts gespeichert.':'Keine gültigen Starts erkannt. Bitte Dateihinweise prüfen.';
+ }finally{importBusy=false;$('pre').hidden=false;$('stageLocal').disabled=$('files').disabled=$('who').disabled=$('syncNow').disabled=$('syncDisconnect').disabled=$('del').disabled=false}
+}
+$('files').onchange=e=>{const files=[...e.target.files];e.target.value='';importFiles(files)};
+$('uploadZone').ondragover=e=>{e.preventDefault();if(!importBusy)$('uploadZone').classList.add('drag')};
+$('uploadZone').ondragleave=()=>$('uploadZone').classList.remove('drag');
+$('uploadZone').ondrop=e=>{e.preventDefault();$('uploadZone').classList.remove('drag');importFiles([...e.dataTransfer.files])};
 if(globalThis.navigator?.serviceWorker&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 initSync();
 </script></body></html>
