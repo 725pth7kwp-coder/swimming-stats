@@ -5,6 +5,13 @@ details{background:var(--card);border-radius:10px;padding:10px 14px;margin:8px 0
 <h1>Swimming-Stats</h1>
 <label>Name wie im Protokoll<br><input id="who" placeholder="Nachname, Vorname"></label><br>
 <label>Neue Protokolle hinzufügen (PDF, .dsv6–8, gezippt, oder eine Sicherung .json)<br><input id="files" type="file" multiple></label>
+<details id="syncPanel"><summary>Private Datenbank synchronisieren</summary>
+<label>GitHub-Repository (Eigentümer/Repository)<br><input id="syncRepo" autocomplete="off" placeholder="name/swimming-stats-data" size="35"></label><br>
+<label>GitHub-Zugriffstoken (Fine-grained, nur Leserechte für Contents)<br><input id="syncToken" type="password" autocomplete="off" spellcheck="false" size="35"></label><br>
+<label class="hint"><input id="syncRemember" type="checkbox"> Token auf diesem Gerät speichern (nur auf einem vertrauten Gerät)</label>
+<p class="hint">Ohne Haken bleibt der Token nur für diese Sitzung aktiv. Verwende einen Token mit Leserechten ausschließlich für dein privates Daten-Repository, niemals einen Token mit Zugriff auf das ganze Konto. Lokale Starts bleiben erhalten; bei gespeicherter Verbindung werden neue Daten beim Öffnen abgerufen.</p>
+<p><button id="syncNow">Synchronisieren</button> <button id="syncDisconnect">Verbindung trennen</button> <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Token erstellen</a></p>
+<p id="syncStatus" role="status" aria-live="polite"></p></details>
 <p><label>Graph zeigt <select id="mode"><option value="zeit">Zeit</option><option value="ms">Masterspunkte (DSV)</option><option value="wa">Punkte offene Klasse (World Aquatics)</option></select></label> <label><input type="checkbox" id="relayChart" checked> Staffeln im Graphen</label></p>
 <p class="hint">● Einzelstart &nbsp; <span class="relay">■ Staffel</span> · H = Handzeit, HA = Halbautomatik · ≈ = rechnerische Punkte für separate Staffelzeiten</p>
 <p><button id="exp">Sicherung herunterladen</button> <button id="del">Alles löschen</button></p>
@@ -295,6 +302,60 @@ function show(){
   d.append(s,chart(list),ul);$('out').append(d);
  }
 }
+// Read-only private database. Credentials are never exported with backups.
+const SYNC_KEY='swim-private-sync-v1';
+function validateRemote(data,who){
+ if(!data||typeof data.who!=='string'||!nameKey(data.who)||!Array.isArray(data.results)||data.results.length>50000)throw Error('Ungültige Datendatei.');
+ const target=nameKey(data.who);
+ if(who&&target!==nameKey(who))throw Error('Die Datenbank gehört zu einem anderen Namen.');
+ for(const r of data.results){
+  if(!r||nameKey(r.name)!==target||!validDate(r.date)||!['25','50'].includes(String(r.bahn))||!Number.isInteger(r.cs)||r.cs<=0||r.cs>36000000||!Number.isInteger(r.m)||r.m<=0||r.m>10000||!new RegExp('^'+r.m+' m (Freistil|Brust|Rücken|Schmetterling|Lagen|Sonderform)$').test(r.key)||typeof r.meet!=='string'||typeof r.ok!=='boolean'||!['individual','relay-lead','relay-split'].includes(kindOf(r)))throw Error('Mindestens ein Ergebnis ist ungültig. Es wurde nichts übernommen.');
+  if(kindOf(r)!=='individual'&&(!Number.isInteger(r.relayPosition)||!Number.isInteger(r.relaySize)||r.relayPosition<1||r.relayPosition>r.relaySize||(kindOf(r)==='relay-lead')!==(r.relayPosition===1)))throw Error('Ungültige Staffelposition.');
+ }
+ return data;
+}
+async function safeSyncWorker(){
+ const ctrl=globalThis.navigator?.serviceWorker?.controller;
+ if(!ctrl)return;
+ await new Promise((resolve,reject)=>{
+  const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();reject(Error('Bitte die App vollständig neu laden, um das sichere Update zu aktivieren.'))},2000);
+  channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();e.data==='SWIM_SYNC_SAFE_V1'?resolve():reject(Error('Bitte die App vollständig neu laden.'))};
+  ctrl.postMessage({type:'SWIM_SYNC_SAFE'},[channel.port2]);
+ });
+}
+async function getPrivateResults(repo,token,who,request=fetch){
+ if(!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repo)||repo.endsWith('/.')||repo.endsWith('/..'))throw Error('Repository bitte als Eigentümer/Name eingeben.');
+ if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error('Bitte einen Fine-grained Personal Access Token verwenden.');
+ const root='https://api.github.com/repos/'+repo;
+ const options=accept=>({cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:accept}});
+ const load=async(url,accept)=>{const res=await request(url,options(accept));if(!res.ok)throw Error('GitHub meldet HTTP '+res.status+'. Repository, Token und Leseberechtigung prüfen.');return res.json()};
+ const meta=await load(root,'application/vnd.github+json');
+ if(meta.private!==true)throw Error('Aus Datenschutzgründen werden nur private Repositories verbunden.');
+ return validateRemote(await load(root+'/contents/results.json','application/vnd.github.raw+json'),who);
+}
+let syncBusy=false;
+function syncStatus(msg){$('syncStatus').textContent=msg}
+async function synchronize(){
+ if(syncBusy)return;syncBusy=true;$('syncNow').disabled=$('syncDisconnect').disabled=true;
+ const repo=$('syncRepo').value.trim(),token=$('syncToken').value.trim(),remember=$('syncRemember').checked;
+ try{
+  syncStatus('Rufe die private Datenbank ab …');await safeSyncWorker();
+  const remote=await getPrivateResults(repo,token,$('who').value.trim());
+  // Guard against switching athletes while the fetch is pending.
+  validateRemote(remote,$('who').value.trim());
+  const before=all.length;merge(remote.results.map(r=>({...r,bahn:String(r.bahn)})));if(!$('who').value.trim())$('who').value=remote.who;
+  const saved=canSave&&save();show();
+  let note='';try{localStorage.removeItem(SYNC_KEY);if(remember)localStorage.setItem(SYNC_KEY,JSON.stringify({repo,token}));}catch{note=' Verbindung konnte nicht dauerhaft gespeichert werden.'}
+  syncStatus((all.length-before)+' neue Starts · '+remote.results.length+' in der Datenbank. '+(saved?'Lokal gespeichert.':'Nur im Arbeitsspeicher gespeichert.')+note);
+ }catch(e){syncStatus(e instanceof TypeError?'Verbindung fehlgeschlagen. Internet und GitHub-Zugriff prüfen.':String(e.message||'Synchronisierung fehlgeschlagen.'))}
+ finally{syncBusy=false;$('syncNow').disabled=$('syncDisconnect').disabled=false}
+}
+function disconnectSync(){try{localStorage.removeItem(SYNC_KEY)}catch{}$('syncToken').value='';$('syncRemember').checked=false;syncStatus('Verbindung getrennt. Bereits importierte Starts bleiben erhalten.')}
+function initSync(){
+ $('syncNow').onclick=synchronize;$('syncDisconnect').onclick=disconnectSync;
+ $('syncRemember').onchange=()=>{if(!$('syncRemember').checked)try{localStorage.removeItem(SYNC_KEY)}catch{}};
+ try{const c=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');if(c?.repo&&c?.token){$('syncRepo').value=c.repo;$('syncToken').value=c.token;$('syncRemember').checked=true;$('syncPanel').open=true;synchronize()}}catch{}
+}
 $('who').oninput=$('mode').onchange=$('relayChart').onchange=show;
 $('exp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({who:$('who').value,results:all})],{type:'application/json'}));a.download='swimming-stats-sicherung.json';a.click()};
 $('del').onclick=()=>{const b=$('del');if(b.textContent!=='Wirklich löschen?'){b.textContent='Wirklich löschen?';return}b.textContent='Alles löschen';all=[];save();show()};
@@ -308,6 +369,7 @@ $('files').onchange=async e=>{const bad=[],warnings=[],before=all.length,who=nam
  }catch{bad.push(f.name)}}
  const ok=canSave&&save();
  show();if(all.length>before)$('msg').textContent+=' '+(all.length-before)+' aus Sicherung übernommen.'+(ok?' Gespeichert.':' Speichern geht hier nicht.');e.target.value='';pending=[...new Map(pending.map(r=>[idOf(r),r])).values()];preview();if(bad.length)$('msg').textContent+=' Nicht lesbar/keine Ergebnisse: '+bad.join(', ');if(warnings.length)$('msg').textContent+=' — '+[...new Set(warnings)].join(' | ')};
-if(globalThis.navigator?.serviceWorker&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+if(globalThis.navigator?.serviceWorker&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+initSync();
 </script></body></html>
 
