@@ -187,26 +187,91 @@ function dataGroups(rows,tab,filter){
  return [...groups].map(([key,rows])=>({key,rows:rows.slice().sort((a,b)=>iso(a.date).localeCompare(iso(b.date)))})).sort((a,b)=>Number(a.rows[0].bahn)-Number(b.rows[0].bahn)||a.rows[0].key.localeCompare(b.rows[0].key,'de',{numeric:true}))
 }
 const plotY=(value,min,max,top,bottom)=>bottom-(value-min)/(max-min)*(bottom-top);
+function valueScale(values,mode,mobile=false){
+ const lo=Math.min(...values),hi=Math.max(...values),mid=(lo+hi)/2;
+ // Keep near-identical performances readable without exaggerating a few hundredths.
+ const minSpan=mode==='zeit'?Math.max(50,mid*.01):Math.max(20,mid*.03);
+ const span=Math.max((hi-lo)*1.16,minSpan);
+ const a=Math.max(0,mid-span/2),b=mid+span/2;
+ const ideal=(b-a)/(mobile?4:5);
+ const steps=[];
+ for(let p=0;p<=10;p++)for(const q of [1,2,2.5,5]){
+  const n=q*10**p;if(Number.isInteger(n))steps.push(n)
+ }
+ const step=steps.find(n=>n>=ideal)||Math.ceil(ideal);
+ const low=Math.floor(a/step)*step,high=Math.ceil(b/step)*step;
+ const ticks=Array.from({length:Math.round((high-low)/step)+1},(_,i)=>high-i*step);
+ return {low,high,step,ticks};
+}
+function scaleLabel(value,step,mode,high){
+ if(mode!=='zeit')return String(value);
+ const precision=step%100===0?0:step%10===0?1:2;
+ const cs=Math.round(value),whole=Math.floor(cs/100),fraction=cs%100;
+ const seconds=high>=6000?Math.floor(whole/60)+':'+String(whole%60).padStart(2,'0'):String(whole);
+ return seconds+(precision?','+String(fraction).padStart(2,'0').slice(0,precision):'');
+}
+const DAY_MS=864e5;
+function dateScale(first,last,mobile=false){
+ const asDate=day=>new Date(day*DAY_MS),dayOf=d=>Math.round(d.getTime()/DAY_MS);
+ const dateLabel=d=>d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
+ if(first===last)return [{day:first,label:dateLabel(asDate(first))}];
+ const limit=mobile?3:5,span=last-first,start=asDate(first),end=asDate(last);
+ let days=[],format;
+ if(span>=730){
+  const firstYear=start.getUTCFullYear(),endYear=end.getUTCFullYear();
+  for(const step of [1,2,3,5,10,20,50,100]){
+   const candidate=[];
+   for(let year=Math.ceil(firstYear/step)*step;year<=endYear;year+=step){
+    const day=Date.UTC(year,0,1)/DAY_MS;if(day>=first&&day<=last)candidate.push(day)
+   }
+   if(candidate.length<=limit){days=candidate;break}
+  }
+  format=d=>String(d.getUTCFullYear());
+ }else if(span>60){
+  const monthIndex=d=>d.getUTCFullYear()*12+d.getUTCMonth(),m0=monthIndex(start),m1=monthIndex(end);
+  for(const step of [1,2,3,4,6,12,24]){
+   const candidate=[];
+   for(let m=Math.ceil(m0/step)*step;m<=m1;m+=step){
+    const day=Date.UTC(Math.floor(m/12),m%12,1)/DAY_MS;if(day>=first&&day<=last)candidate.push(day)
+   }
+   if(candidate.length<=limit){days=candidate;break}
+  }
+  format=d=>d.toLocaleDateString('de-DE',{month:'2-digit',year:'2-digit',timeZone:'UTC'});
+ }else{
+  for(const step of [1,2,3,5,7,10,14,21,28,60]){
+   const anchor=step%7===0?4:0,candidate=[];
+   for(let day=Math.ceil((first-anchor)/step)*step+anchor;day<=last;day+=step)candidate.push(day);
+   if(candidate.length<=limit){days=candidate;break}
+  }
+  format=d=>d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',...(start.getUTCFullYear()!==end.getUTCFullYear()?{year:'2-digit'}:{}),timeZone:'UTC'});
+ }
+ if(days.length<2){return [first,last].map(day=>({day,label:dateLabel(asDate(day))}))}
+ return days.map(day=>({day,label:format(asDate(day))}));
+}
+
 function chart(list,dock){
  const mode=$('mode').value,v=MODES[mode],l=list.filter(r=>validDate(r.date)&&Number.isFinite(v(r))).sort((a,b)=>iso(a.date).localeCompare(iso(b.date)));
  const wrap=el('div');wrap.className='chart-wrap';
  if(!l.length){const p=el('p','Keine Starts mit verfügbaren Werten für diese Ansicht.');p.className='empty';wrap.append(p);return wrap}
- const mobile=globalThis.innerWidth&&innerWidth<=680,W=mobile?340:600,H=mobile?228:223,left=mobile?43:53,right=W-15,top=17,bottom=H-35;
- const day=r=>{const[d,m,y]=r.date.split('.');return Date.UTC(y,m-1,d)/864e5};
- const x0=day(l[0]),x1=day(l.at(-1)),rawLo=Math.min(...l.map(v)),rawHi=Math.max(...l.map(v)),span=rawHi-rawLo||Math.max(mode==='zeit'?100:20,rawLo*.03);
- const low=Math.max(0,rawLo-span*.15),high=rawHi+span*.15;
- const X=r=>x1>x0?left+(day(r)-x0)/(x1-x0)*(right-left):(left+right)/2;
+ const mobile=globalThis.innerWidth&&innerWidth<=680,W=mobile?340:600,H=mobile?242:237;
+ const day=r=>{const[d,m,y]=r.date.split('.');return Date.UTC(y,m-1,d)/DAY_MS};
+ const x0=day(l[0]),x1=day(l.at(-1)),{low,high,step,ticks}=valueScale(l.map(v),mode,mobile);
+ const axisFormat=n=>scaleLabel(n,step,mode,high);
+ const longest=Math.max(...ticks.map(n=>axisFormat(n).length));
+ const left=Math.max(mobile?43:53,Math.ceil(longest*(mobile?6:7)+13)),right=W-15,top=24,bottom=H-35;
+ const Xday=d=>x1>x0?left+(d-x0)/(x1-x0)*(right-left):(left+right)/2;
+ const X=r=>Xday(day(r));
  const Yval=n=>plotY(n,low,high,top,bottom),Y=r=>Yval(v(r));
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('role','group');svg.setAttribute('aria-label',list[0].key+', Verlauf. Datenpunkte auswählen für Details.');svg.classList.add('chart-svg');
  const add=(parent,t,a,txt)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!==undefined)e.textContent=txt;parent.append(e);return e};
- const axisFormat=n=>mode==='zeit'?fmt(Math.round(n)):String(Math.round(n));
- for(let i=0;i<5;i++){const n=high-(high-low)*i/4,y=Yval(n);
+ add(svg,'text',{x:left,y:12,fill:'var(--muted)','font-size':mobile?10:11},mode==='zeit'?(high>=6000?'Zeit (min:s)':'Zeit (s)'):'Punkte');
+ for(const n of ticks){const y=Yval(n);
   add(svg,'line',{x1:left,y1:y,x2:right,y2:y,stroke:'var(--grid)','stroke-width':1});
-  add(svg,'text',{x:left-7,y:y+4,'text-anchor':'end',fill:'var(--muted)','font-size':mobile?10:12},axisFormat(n))}
- const nTicks=x1===x0?1:mobile?3:5;
- for(let i=0;i<nTicks;i++){const frac=nTicks===1?.5:i/(nTicks-1),x=left+frac*(right-left),d=new Date(Math.round(x0+frac*(x1-x0))*864e5),label=x0===x1?d.toLocaleDateString('de-DE',{timeZone:'UTC'}):d.toLocaleDateString('de-DE',{month:'2-digit',year:'2-digit',timeZone:'UTC'});
+  add(svg,'text',{class:'axis-y-label',x:left-7,y:y+4,'text-anchor':'end',fill:'var(--muted)','font-size':mobile?10:12},axisFormat(n))}
+ for(const t of dateScale(x0,x1,mobile)){const x=Xday(t.day),half=t.label.length*(mobile?3:3.5);
+  add(svg,'line',{x1:x,y1:top,x2:x,y2:bottom,stroke:'var(--grid)','stroke-width':1,opacity:.65});
   add(svg,'line',{x1:x,y1:bottom,x2:x,y2:bottom+4,stroke:'var(--muted)'});
-  add(svg,'text',{x,y:bottom+19,'text-anchor':i===0&&nTicks>1?'start':i===nTicks-1&&nTicks>1?'end':'middle',fill:'var(--muted)','font-size':mobile?10:12},label)}
+  add(svg,'text',{class:'axis-x-label',x,y:bottom+19,'text-anchor':x-half<left?'start':x+half>right?'end':'middle',fill:'var(--muted)','font-size':mobile?10:12},t.label)}
  const split=r=>kindOf(r)==='relay-split',series=[l.filter(r=>!split(r)),l.filter(split)];
  for(let i=0;i<series.length;i++){const rows=series[i],color=i?'var(--relay)':'var(--ac)';if(rows.length>1)add(svg,'polyline',{points:rows.map(r=>X(r)+','+Y(r)).join(' '),fill:'none',stroke:color,'stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round','stroke-dasharray':i?'5 4':'none'})}
  dock.className='chart-detail-slot';
