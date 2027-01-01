@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Lokale PDF-Auswertung</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; worker-src blob: https://cdnjs.cloudflare.com; connect-src https://cdnjs.cloudflare.com blob:; base-uri 'none'; form-action 'none'">
+</head><body>
+<script type="module">
+const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
+function linesOf(items){
+ const rows=[];
+ for(const it of items){if(typeof it.str!=='string'||!it.str.trim())continue;const y=it.transform[5];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r)rows.push(r={y,p:[]});r.p.push([it.transform[4],it.str])}
+ return rows.sort((a,b)=>b.y-a.y).map(r=>r.p.sort((a,b)=>a[0]-b[0]).map(p=>p[1]).join(' ').replace(/\s+/g,' ').trim());
+}
+let started=false;
+window.addEventListener('message',async event=>{
+ if(event.source!==parent||event.data?.type!=='swim-pdf-read'||started||!(event.data.buffer instanceof ArrayBuffer))return;
+ started=true;let doc;
+ try{
+  const pdf=await import(base+'pdf.min.mjs');
+  pdf.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
+  doc=await pdf.getDocument({data:new Uint8Array(event.data.buffer),isEvalSupported:false,useSystemFonts:false,disableFontFace:true}).promise;
+  if(doc.numPages>2500)throw Error('Zu viele Seiten');
+  const lines=[];
+  for(let i=1;i<=doc.numPages;i++){const page=await doc.getPage(i);lines.push(...linesOf((await page.getTextContent()).items));page.cleanup()}
+  parent.postMessage({type:'swim-pdf-result',lines},'*');
+ }catch{parent.postMessage({type:'swim-pdf-error'},'*')}
+ finally{if(doc)await doc.destroy()}
+});
+if(parent!==window)parent.postMessage({type:'swim-pdf-ready'},'*');
+</script></body></html>
