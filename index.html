@@ -19,6 +19,7 @@
 
 .import-panel{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(250px,1fr);gap:16px;align-items:start}.import-panel .panel{padding:20px;min-width:0}.import-panel h2{font-size:18px;margin:0 0 12px}.import-panel h3{font-size:15px;margin:12px 0 8px}.upload-zone{border:2px dashed var(--line);border-radius:14px;padding:24px 16px;text-align:center;background:var(--bg);cursor:pointer}.upload-zone:hover,.upload-zone.drag{border-color:var(--ac);background:var(--ac-soft)}.upload-zone input{max-width:100%;margin-top:12px}.upload-zone strong{display:block;font-size:16px}.import-panel .hint{margin:8px 0}.import-panel .button-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.import-result{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.import-result summary{cursor:pointer;font-size:12px;color:var(--ac-strong);margin-top:8px}.import-result-title{display:flex;align-items:start;gap:8px}.import-result-title input{margin-top:5px}.import-result-title strong{display:block}.import-meta{font-size:12px;color:var(--muted);margin:2px 0}.import-state{font-size:12px;color:var(--muted)}.import-state.new{color:var(--ac-strong);font-weight:650}.import-state.warning{color:var(--danger)}.import-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.import-fields label{font-size:12px;min-width:0}.import-fields input,.import-fields select,.write-box input{display:block;width:100%;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:7px}.write-box{margin-top:16px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:12px}.write-box label{font-size:12px;display:block;margin:10px 0}.source-item{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.source-item strong{display:block;font-size:13px;font-weight:650}.source-list{max-height:520px;overflow:auto}.batch-item{font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.tab{min-width:0}
 @media(max-width:680px){.import-panel{grid-template-columns:1fr}.import-panel .panel{padding:15px}.import-fields{grid-template-columns:1fr 1fr}.tabs{flex-wrap:wrap}.tab{flex:1 1 43%;white-space:normal}.upload-zone{padding:18px 10px}}
+.write-session-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--ac-soft);border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin:12px 0;font-size:12px;color:var(--ac-strong);font-weight:650}.write-session-bar .button{font-size:12px;padding:6px 9px}.write-box .remember-write{display:flex;align-items:flex-start;gap:8px;line-height:1.45}.write-box .remember-write input{width:auto;display:inline;margin:2px 0 0;padding:0;flex:none}.write-session-note{font-size:13px;font-weight:650;color:var(--ac-strong)}
 </style></head><body>
 <header class="app-header"><div class="header-inner"><div class="brand"><div class="brand-mark" aria-hidden="true">≈</div>Swimming-Stats</div><div class="header-actions"><span class="sync-indicator" id="syncBadge" role="status">Nicht verbunden</span><button class="button button-primary" id="syncShortcut">Synchronisieren</button></div></div></header>
 <main class="shell">
@@ -34,7 +35,7 @@
 </section>
 <section class="import-panel" id="importPanel" role="tabpanel" aria-labelledby="tabImport" hidden>
 <div class="panel"><h2>Protokolle importieren</h2><p class="hint" id="importProfile"></p>
-<div class="upload-zone" id="uploadZone"><strong>Dateien auswählen oder hierher ziehen</strong><input id="files" type="file" accept=".pdf,.dsv,.dsv6,.dsv7,.dsv8,.txt,.zip,.json" multiple aria-label="Schwimmprotokolle auswählen"><p class="hint">PDF, DSV6–8, ZIP oder JSON-Sicherung · Auswertung im Browser</p></div>
+<div class="write-session-bar" id="writeSessionBar" hidden><span>Schreibzugriff für diese Sitzung aktiv</span><button class="button" type="button" id="writeSessionEnd">Schreibzugriff beenden</button></div><div class="upload-zone" id="uploadZone"><strong>Dateien auswählen oder hierher ziehen</strong><input id="files" type="file" accept=".pdf,.dsv,.dsv6,.dsv7,.dsv8,.txt,.zip,.json" multiple aria-label="Schwimmprotokolle auswählen"><p class="hint">PDF, DSV6–8, ZIP oder JSON-Sicherung · Auswertung im Browser</p></div>
 <p id="msg" role="status" aria-live="polite"></p><div id="batch"></div><div id="pre"></div><div class="button-row"><button class="button" id="stageLocal" hidden>Nur lokal vorhandene Starts prüfen</button></div>
 </div>
 <aside class="panel"><h2>Importierte Protokolle</h2><p class="hint">Quellen der gespeicherten Ergebnisse. Ein Protokoll kann mehrere Starts enthalten.</p><div class="source-list" id="sourceList"></div></aside>
@@ -430,6 +431,23 @@ async function readPdf(file,who,warnings=[]){
  return parsePdfLines(lines,who,file.name,warnings);
 }
 let pending=[],batchReports=[],importBusy=false,remoteProfile="",remoteRepo="";
+// Write credentials are scoped to this page instance, athlete and repository.
+// No localStorage, sessionStorage, URL, service worker or backup receives them.
+function createWriteSession(){
+ let entry=null,generation=0;
+ const scope=(repo,who)=>repo.trim().toLowerCase()+'|'+nameKey(who);
+ return {
+  get(repo,who){return entry?.scope===scope(repo,who)?entry.token:''},
+  version(){return generation},
+  remember(repo,who,token,expected){if(expected!==generation||!/^github_pat_[A-Za-z0-9_]+$/.test(token)||!repo.trim()||!nameKey(who))return false;entry={scope:scope(repo,who),token};return true},
+  clear(){entry=null;generation++}
+ };
+}
+const writeSession=createWriteSession();
+function updateWriteSessionBar(){
+ const bar=$('writeSessionBar');if(bar)bar.hidden=!writeSession.get($('syncRepo').value||'',$('who').value||'');
+}
+function endWriteSession(){writeSession.clear();updateWriteSessionBar()}
 const remoteIds=new Set(),reviewSelection=new WeakMap();
 function assessRow(r,known,who){
  try{validateRemote({who,results:[r]},who)}catch{return 'invalid'}
@@ -462,7 +480,7 @@ function sourceLabel(source){
  return source;
 }
 function renderImportHistory(){
- const box=$('sourceList');box.replaceChildren();const groups=sourceGroups(all,$('who').value);
+ updateWriteSessionBar();const box=$('sourceList');box.replaceChildren();const groups=sourceGroups(all,$('who').value);
  $('stageLocal').hidden=remoteProfile!==nameKey($('who').value)||remoteRepo!==$('syncRepo').value.trim().toLowerCase()||!personalRows(all,$('who').value).some(r=>!remoteIds.has(idOf(r)));
  if(!groups.length){box.append(el('p','Noch keine gespeicherten Protokolle.'));return}
  for(const g of groups){const d=el('div');d.className='source-item';const title=el('strong',sourceLabel(g.source));title.title=g.source;const cloud=g.rows.filter(r=>remoteIds.has(idOf(r))).length;const meta=el('div',g.date+' · '+g.rows.length+' Starts'+(cloud?' · '+cloud+' synchronisiert':''));meta.className='import-meta';d.append(title,meta,el('div',g.rows[0].meet||''));box.append(d)}
@@ -514,32 +532,37 @@ function preview(){
  for(const b of [local,write,discard])b.className='button';write.classList.add('button-primary');actions.append(write,local,discard);box.append(actions);
  const status=el('p');status.setAttribute('role','status');box.append(status);
  const writeBox=el('div');writeBox.className='write-box';writeBox.hidden=true;
- let reviewedRepo='';const dest=el('p'),help=el('p','Separater Fine-grained Token mit Contents: Read and write ausschließlich für dieses private Repository. Wird nicht gespeichert.');help.className='hint';
+ let reviewedRepo='';const dest=el('p'),help=el('p','Separater Fine-grained Token mit Contents: Read and write ausschließlich für dieses private Repository.');help.className='hint';
  const setup=el('a','Separaten Token erstellen');setup.href='https://github.com/settings/personal-access-tokens/new';setup.target='_blank';setup.rel='noopener noreferrer';
- const label=el('label','Schreib-Token (nur für diesen Vorgang)'),token=el('input');token.type='password';token.autocomplete='off';token.spellcheck=false;label.append(token);
+ const label=el('label','Schreib-Token'),token=el('input');token.type='password';token.autocomplete='off';token.spellcheck=false;label.append(token);
+ const rememberLabel=el('label');rememberLabel.className='remember-write';const remember=el('input');remember.type='checkbox';remember.setAttribute('aria-label','Schreib-Token für diese Sitzung merken');rememberLabel.append(remember,el('span','Schreib-Token für diese Sitzung merken (bis zum Neuladen oder Schließen)'));
+ const cachedNotice=el('p','Schreib-Token für diese Sitzung aktiv. Du musst ihn nicht erneut eingeben.');cachedNotice.className='write-session-note';
+ function renderCredentials(){const active=!!writeSession.get(reviewedRepo,who);label.hidden=rememberLabel.hidden=setup.hidden=help.hidden=active;cachedNotice.hidden=!active;token.value='';if(!active)remember.checked=false}
  const commit=el('button','Ausgewählte Ergebnisse verbindlich speichern'),cancel=el('button','Abbrechen');commit.className='button button-primary';cancel.className='button';
- const buttons=el('div');buttons.className='button-row';buttons.append(commit,cancel);writeBox.append(dest,help,setup,label,buttons);box.append(writeBox);
+ const buttons=el('div');buttons.className='button-row';buttons.append(commit,cancel);writeBox.append(dest,help,setup,label,rememberLabel,cachedNotice,buttons);box.append(writeBox);
  const picked=()=>selected.filter(x=>x.check.checked&&!x.check.disabled).map(x=>({...x.r,bahn:String(x.r.bahn)}));
  const finish=(message)=>{token.value='';pending=[];preview();show();$('msg').textContent=message};
  local.onclick=()=>{if(importBusy||syncBusy)return;try{const rows=eligibleRows(picked(),all,who).rows;merge(rows);const saved=canSave&&save();finish(rows.length+' neue Starts '+(saved?'lokal gespeichert.':'nur im Arbeitsspeicher.'));}catch(e){status.textContent=e.message}};
  discard.onclick=()=>{if(importBusy||syncBusy)return;token.value='';pending=[];preview();$('msg').textContent='Vorschau verworfen.'};
- write.onclick=()=>{if(importBusy||syncBusy)return;if(!$('syncRepo').value.trim()){status.textContent='Bitte zuerst das private Repository unter Daten & Einstellungen eintragen.';return}reviewedRepo=$('syncRepo').value.trim();dest.textContent='Ziel: '+reviewedRepo+' / results.json';writeBox.hidden=false;token.focus()};
+ write.onclick=()=>{if(importBusy||syncBusy)return;if(!$('syncRepo').value.trim()){status.textContent='Bitte zuerst das private Repository unter Daten & Einstellungen eintragen.';return}reviewedRepo=$('syncRepo').value.trim();dest.textContent='Ziel: '+reviewedRepo+' / results.json';writeBox.hidden=false;renderCredentials();if(!label.hidden)token.focus();else commit.focus()};
  cancel.onclick=()=>{token.value='';writeBox.hidden=true};
  commit.onclick=async()=>{
   if(locked||importBusy||syncBusy)return;
-  const rows=picked(),repo=$('syncRepo').value.trim(),secret=token.value.trim();token.value='';
+  const rows=picked(),repo=$('syncRepo').value.trim(),cached=writeSession.get(repo,who),secret=cached||token.value.trim(),shouldRemember=!!cached||remember.checked,version=writeSession.version();token.value='';
   if(repo!==reviewedRepo){status.textContent='Repository geändert. Bitte den Schreibvorgang neu öffnen.';writeBox.hidden=true;return}
   if(nameKey(who)!==nameKey($('who').value)){status.textContent='Profil wurde geändert. Bitte importiere die Dateien erneut.';return}
   if(!rows.length){status.textContent='Bitte mindestens einen Start auswählen.';return}
+  if(!secret){renderCredentials();status.textContent='Bitte den Schreib-Token eingeben.';return}
   if(secret&&secret===$('syncToken').value.trim()){status.textContent='Bitte einen separaten Schreib-Token verwenden; der bisherige Lese-Token bleibt unverändert.';return}
   locked=true;importBusy=true;update();commit.disabled=cancel.disabled=$('files').disabled=$('who').disabled=$('syncRepo').disabled=$('syncNow').disabled=$('syncDisconnect').disabled=$('del').disabled=true;
   status.textContent='Prüfe und ergänze die private Datenbank …';
   try{
    await safeSyncWorker();const result=await appendPrivateResults(repo,secret,who,rows);
+   if(shouldRemember)writeSession.remember(repo,who,secret,version);updateWriteSessionBar();
    remoteProfile=nameKey(who);remoteRepo=repo.toLowerCase();remoteIds.clear();for(const r of result.data.results)remoteIds.add(idOf(r));
    mergeRemote(result.data.results);const saved=canSave&&save();
    finish(result.added+' neue Starts in GitHub gespeichert · '+result.duplicates+' bereits vorhanden.'+(saved?' Lokal synchronisiert.':' Lokales Speichern nicht möglich.'))
-  }catch(e){status.textContent=e instanceof TypeError?'Verbindung fehlgeschlagen. Bitte prüfen und erneut versuchen.':e.message;writeBox.hidden=false}
+  }catch(e){endWriteSession();renderCredentials();status.textContent=e instanceof TypeError?'Verbindung fehlgeschlagen. Bitte prüfen und erneut versuchen.':e.message;writeBox.hidden=false}
   finally{locked=false;importBusy=false;commit.disabled=cancel.disabled=$('files').disabled=$('who').disabled=$('syncRepo').disabled=$('syncNow').disabled=$('syncDisconnect').disabled=$('del').disabled=false;if(pending.length)update()}
  };
  update();
@@ -549,7 +572,7 @@ function updateTabs(){
  for(const [key,id] of Object.entries(tabs)){$(id).setAttribute('aria-selected',String(key===dashboardTab));$(id).tabIndex=key===dashboardTab?0:-1}
  $('racePanel').hidden=!['single','relay'].includes(dashboardTab);$('settingsPanel').hidden=dashboardTab!=='settings';$('importPanel').hidden=dashboardTab!=='imports';$('racePanel').setAttribute('aria-labelledby',tabs[dashboardTab]||tabs.single)
 }
-function activateTab(tab){dashboardTab=tab;show()}
+function activateTab(tab){if(dashboardTab==='imports'&&tab!=='imports'&&pending.length&&!importBusy)preview();dashboardTab=tab;show()}
 function show(){
  const rows=personalRows(all,$('who').value),singles=rows.filter(r=>inView(r,'single')),relays=rows.filter(r=>inView(r,'relay')),individualCount=singles.length-leadCount(singles);
  $('athlete').textContent=cleanName($('who').value)||'Persönliches Profil';
@@ -658,15 +681,17 @@ async function synchronize(){
  }catch(e){syncStatus(e instanceof TypeError?'Verbindung fehlgeschlagen. Internet und GitHub-Zugriff prüfen.':String(e.message||'Synchronisierung fehlgeschlagen.'))}
  finally{syncBusy=false;$('syncNow').disabled=$('syncDisconnect').disabled=false}
 }
-function disconnectSync(){if(importBusy)return;remoteProfile=remoteRepo='';remoteIds.clear();try{localStorage.removeItem(SYNC_KEY)}catch{}$('syncToken').value='';$('syncRemember').checked=false;syncStatus('Verbindung getrennt. Bereits importierte Starts bleiben erhalten.');if(pending.length)preview();if(dashboardTab==='imports')renderImportHistory()}
+function disconnectSync(){if(importBusy)return;endWriteSession();remoteProfile=remoteRepo='';remoteIds.clear();try{localStorage.removeItem(SYNC_KEY)}catch{}$('syncToken').value='';$('syncRemember').checked=false;syncStatus('Verbindung getrennt. Bereits importierte Starts bleiben erhalten.');if(pending.length)preview();if(dashboardTab==='imports')renderImportHistory()}
 function initSync(){
  $('syncNow').onclick=synchronize;$('syncDisconnect').onclick=disconnectSync;
  $('syncRemember').onchange=()=>{if(!$('syncRemember').checked)try{localStorage.removeItem(SYNC_KEY)}catch{}};
  try{const c=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');if(c?.repo&&c?.token){$('syncRepo').value=c.repo;$('syncToken').value=c.token;$('syncRemember').checked=true;$('syncPanel').open=true;synchronize()}}catch{}
 }
-$('who').oninput=()=>{remoteProfile=remoteRepo='';remoteIds.clear();if(pending.length){pending=[];preview();$('msg').textContent='Profil geändert. Bitte Dateien erneut auswählen.'}show()};$('mode').onchange=show;
+$('who').oninput=()=>{endWriteSession();remoteProfile=remoteRepo='';remoteIds.clear();if(pending.length){pending=[];preview();$('msg').textContent='Profil geändert. Bitte Dateien erneut auswählen.'}show()};$('mode').onchange=show;
 $('openImport').onclick=()=>activateTab('imports');
-$('syncRepo').oninput=()=>{remoteProfile=remoteRepo='';remoteIds.clear();if(pending.length)preview()};
+$('writeSessionEnd').onclick=()=>{endWriteSession();if(!importBusy&&pending.length)preview();$('msg').textContent='Schreibzugriff für diese Sitzung beendet.'};
+window.addEventListener('pagehide',()=>{endWriteSession();if(!importBusy&&pending.length)preview()});
+$('syncRepo').oninput=()=>{endWriteSession();remoteProfile=remoteRepo='';remoteIds.clear();if(pending.length)preview()};
 $('stageLocal').onclick=()=>{if(importBusy||syncBusy||remoteProfile!==nameKey($('who').value)||remoteRepo!==$('syncRepo').value.trim().toLowerCase())return;const rows=personalRows(all,$('who').value).filter(r=>!remoteIds.has(idOf(r))).map(r=>({...r}));for(const r of rows)reviewSelection.set(r,true);pending=[...new Map([...pending,...rows].map(r=>[idOf(r),r])).values()];preview();$('msg').textContent=rows.length+' lokal vorhandene Starts zur Prüfung. Es wurde noch nichts geschrieben.'};
 for(const [key,id] of Object.entries(tabs)){$(id).onclick=()=>activateTab(key);$(id).onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const keys=Object.keys(tabs),i=keys.indexOf(key),next=keys[e.key==='Home'?0:e.key==='End'?keys.length-1:(i+(e.key==='ArrowRight'?1:-1)+keys.length)%keys.length];activateTab(next);$(tabs[next]).focus()}}
 for(const b of document.querySelectorAll('[data-pool]'))b.onclick=()=>{pool=b.dataset.pool;show()};
